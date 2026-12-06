@@ -1,0 +1,270 @@
+{
+  "name": "MeetFlow AI - Error Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "eh-trigger-001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "tableId": "processing_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "operation",
+              "fieldValue": "={{ $json.operation || \"WORKFLOW_ERROR\" }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "FAILED"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.error_message || \"Unknown error\" }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ JSON.stringify({ meeting_title: $json.meeting_title || \"\", mark_meeting_failed: !!$json.mark_meeting_failed }) }}"
+            }
+          ]
+        }
+      },
+      "id": "eh-log-002",
+      "name": "Log Error to Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "supabaseOAuth2Api": {
+          "id": "GfgywbFmdcXlpatX",
+          "name": "Supabase account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"When Executed by Another Workflow\").first().json.mark_meeting_failed === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eh-if-fail-003",
+      "name": "Should Mark Meeting Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "update",
+        "tableId": "meetings",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $(\"When Executed by Another Workflow\").first().json.meeting_id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "FAILED"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $(\"When Executed by Another Workflow\").first().json.error_message || \"Workflow failed\" }}"
+            },
+            {
+              "fieldId": "processed_at",
+              "fieldValue": "={{ new Date().toISOString() }}"
+            }
+          ]
+        }
+      },
+      "id": "eh-mark-004",
+      "name": "Mark Meeting FAILED",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        720,
+        200
+      ],
+      "credentials": {
+        "supabaseOAuth2Api": {
+          "id": "GfgywbFmdcXlpatX",
+          "name": "Supabase account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"When Executed by Another Workflow\").first().json.organizer_email || \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eh-if-email-005",
+      "name": "Has Organizer Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $(\"When Executed by Another Workflow\").first().json.organizer_email }}",
+        "subject": "=MeetFlow AI Failed: {{ $(\"When Executed by Another Workflow\").first().json.meeting_title || \"Meeting\" }}",
+        "message": "=<p>Hello,</p><p>MeetFlow AI encountered an error while processing <b>{{ $(\"When Executed by Another Workflow\").first().json.meeting_title || \"your meeting\" }}</b>.</p><ul><li><b>Meeting ID:</b> {{ $(\"When Executed by Another Workflow\").first().json.meeting_id }}</li><li><b>Operation:</b> {{ $(\"When Executed by Another Workflow\").first().json.operation }}</li><li><b>Error:</b> {{ $(\"When Executed by Another Workflow\").first().json.error_message }}</li></ul><p>Nothing was marked as completed. Please check n8n execution logs and retry.</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "eh-gmail-006",
+      "name": "Email Organizer Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        240
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "FWj3A5Hq5CnhfHvY",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Log Error to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Should Mark Meeting Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Mark Meeting Failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark Meeting FAILED",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has Organizer Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Meeting FAILED": {
+      "main": [
+        [
+          {
+            "node": "Has Organizer Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Organizer Email?": {
+      "main": [
+        [
+          {
+            "node": "Email Organizer Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
