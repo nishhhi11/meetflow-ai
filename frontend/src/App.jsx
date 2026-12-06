@@ -17,19 +17,98 @@ import {
 
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
+  const [meetings, setMeetings] = useState(DEMO_MEETINGS);
+  const [tasks, setTasks] = useState(DEMO_TASKS);
   const [reviewQueue, setReviewQueue] = useState(DEMO_REVIEW_QUEUE);
   const [minutesList, setMinutesList] = useState(DEMO_MINUTES);
+  const [notifications, setNotifications] = useState(DEMO_NOTIFICATIONS);
+  const [activity, setActivity] = useState(DEMO_ACTIVITY);
 
-  const handleUpdateReviewStatus = (id, status) => {
-    setReviewQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, review_status: status } : item))
+  const pushActivity = (title, detail, tone = 'blue') => {
+    setActivity((prev) => [
+      { id: `act-${Date.now()}`, title, detail, time: 'Just now (Demo)', tone },
+      ...prev,
+    ]);
+  };
+
+  const handleAddDemoMeeting = (payload) => {
+    const id = `demo-${Date.now()}`;
+    const newMeeting = {
+      id,
+      meeting_title: payload.meeting_title,
+      meeting_date: payload.meeting_date,
+      organizer_email: payload.organizer_email,
+      attendees: payload.attendees,
+      status: 'AWAITING_MINUTES_APPROVAL',
+      summary: 'Demo preview entry added locally. Live AI extraction runs via n8n when connected.',
+      decisions: [],
+      open_questions: [],
+      tasks_count: 0,
+      review_count: 0,
+    };
+    setMeetings((prev) => [newMeeting, ...prev]);
+    pushActivity('Demo transcript submitted', payload.meeting_title, 'blue');
+    return id;
+  };
+
+  const handleToggleDemoTask = (id) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === id ? { ...t, status: t.status === 'COMPLETED' ? 'OPEN' : 'COMPLETED' } : t
+      )
     );
   };
 
-  const handleUpdateMinutesStatus = (id, status) => {
-    setMinutesList((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, approval_status: status } : item))
+  const handleResolveReviewItem = (id, status, draft) => {
+    const target = reviewQueue.find((r) => r.id === id);
+    setReviewQueue((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, review_status: status } : item))
     );
+    if (status === 'APPROVED' && target && draft) {
+      setTasks((prev) => [
+        {
+          id: `task-${Date.now()}`,
+          meeting_title: target.meeting_title,
+          task_title: target.task_title,
+          description: target.description,
+          owner: draft.owner_name,
+          owner_email: draft.owner_email,
+          due_date: draft.due_date,
+          evidence: target.evidence,
+          status: 'OPEN',
+          classification: 'HUMAN_REVIEWED',
+        },
+        ...prev,
+      ]);
+      pushActivity('Review item approved (Demo)', `${target.task_title} → ${draft.owner_name}`, 'emerald');
+    } else if (target) {
+      pushActivity('Review item rejected (Demo)', target.task_title, 'amber');
+    }
+  };
+
+  const handleResolveMinutes = (min, status) => {
+    setMinutesList((prev) =>
+      prev.map((item) => (item.id === min.id ? { ...item, approval_status: status } : item))
+    );
+    if (status === 'APPROVED') {
+      setMeetings((prev) =>
+        prev.map((m) => (m.id === min.meeting_id ? { ...m, status: 'COMPLETED' } : m))
+      );
+      setNotifications((prev) => [
+        {
+          id: `notif-${Date.now()}`,
+          notification_type: 'MINUTES_DISTRIBUTED',
+          recipient_email: min.attendees.join(', '),
+          subject: `Meeting Minutes: ${min.meeting_title} (${min.meeting_date})`,
+          delivery_status: 'SENT',
+          sent_at: 'Just now (Demo)',
+        },
+        ...prev,
+      ]);
+      pushActivity('Minutes approved (Demo)', min.meeting_title, 'emerald');
+    } else {
+      pushActivity('Minutes draft rejected (Demo)', min.meeting_title, 'amber');
+    }
   };
 
   const badges = {
@@ -41,28 +120,27 @@ export default function App() {
     <DashboardLayout activePage={activePage} onNavigate={setActivePage} badges={badges}>
       {activePage === 'dashboard' && (
         <DashboardPage
-          meetings={DEMO_MEETINGS}
-          tasks={DEMO_TASKS}
+          meetings={meetings}
+          tasks={tasks}
           reviewQueue={reviewQueue}
           minutesList={minutesList}
-          activity={DEMO_ACTIVITY}
+          activity={activity}
           onNavigate={setActivePage}
         />
       )}
-      {activePage === 'meetings' && <MeetingsPage meetings={DEMO_MEETINGS} />}
-      {activePage === 'tasks' && <TasksPage tasks={DEMO_TASKS} />}
+      {activePage === 'meetings' && (
+        <MeetingsPage meetings={meetings} onAddDemoMeeting={handleAddDemoMeeting} />
+      )}
+      {activePage === 'tasks' && (
+        <TasksPage tasks={tasks} onToggleDemoTask={handleToggleDemoTask} />
+      )}
       {activePage === 'review' && (
-        <ReviewQueuePage items={reviewQueue} onUpdateDemoStatus={handleUpdateReviewStatus} />
+        <ReviewQueuePage items={reviewQueue} onResolveDemoItem={handleResolveReviewItem} />
       )}
       {activePage === 'minutes' && (
-        <MinutesApprovalPage
-          minutesList={minutesList}
-          onUpdateMinutesStatus={handleUpdateMinutesStatus}
-        />
+        <MinutesApprovalPage minutesList={minutesList} onResolveMinutes={handleResolveMinutes} />
       )}
-      {activePage === 'notifications' && (
-        <NotificationsPage notifications={DEMO_NOTIFICATIONS} />
-      )}
+      {activePage === 'notifications' && <NotificationsPage notifications={notifications} />}
     </DashboardLayout>
   );
 }

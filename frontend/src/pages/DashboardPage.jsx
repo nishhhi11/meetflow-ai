@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   CalendarDays,
   CheckSquare,
@@ -6,12 +7,15 @@ import {
   ArrowRight,
   Clock,
   Inbox,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import RobotMascot from '../components/RobotMascot';
 import MetricCard from '../components/MetricCard';
 import AutomationFlow from '../components/AutomationFlow';
 import StatusBadge from '../components/StatusBadge';
 import GlossyIcon from '../components/GlossyIcon';
+import EmptyState from '../components/EmptyState';
 
 export default function DashboardPage({
   meetings,
@@ -21,8 +25,13 @@ export default function DashboardPage({
   activity,
   onNavigate,
 }) {
+  const [viewMode, setViewMode] = useState('ready'); // ready | loading | empty | error
+
   const pendingReviews = reviewQueue.filter((r) => r.review_status === 'PENDING_REVIEW').length;
   const pendingMinutes = minutesList.filter((m) => m.approval_status === 'PENDING_APPROVAL').length;
+
+  const shownMeetings = viewMode === 'empty' ? [] : meetings;
+  const shownActivity = viewMode === 'empty' ? [] : activity;
 
   return (
     <div className="space-y-6">
@@ -31,7 +40,7 @@ export default function DashboardPage({
         <div className="pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full bg-sky-300/20 blur-2xl" />
         <div className="relative flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
           <div className="flex items-start gap-4 sm:items-center sm:gap-5">
-            <div className="shrink-0 rounded-3xl border border-white/80 bg-white/80 p-2.5 shadow-md shadow-blue-500/10">
+            <div className="shrink-0 rounded-3xl border border-white/80 bg-white/85 p-2.5 shadow-md shadow-blue-500/10">
               <RobotMascot size={74} animate />
             </div>
             <div>
@@ -68,48 +77,109 @@ export default function DashboardPage({
         </div>
       </section>
 
-      {/* Metric Cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          title="Total Meetings"
-          value={meetings.length}
-          subtitle="Transcripts processed"
-          icon={CalendarDays}
-          tone="blue"
-          onClick={() => onNavigate('meetings')}
-        />
-        <MetricCard
-          title="Tasks Created"
-          value={tasks.length}
-          subtitle="Owner & deadline verified"
-          icon={CheckSquare}
-          tone="emerald"
-          onClick={() => onNavigate('tasks')}
-        />
-        <MetricCard
-          title="Pending Reviews"
-          value={pendingReviews}
-          subtitle="Missing owner or date"
-          icon={ClipboardCheck}
-          tone="amber"
-          onClick={() => onNavigate('review')}
-        />
-        <MetricCard
-          title="Minutes Awaiting Approval"
-          value={pendingMinutes}
-          subtitle="Held before attendee send"
-          icon={FileCheck2}
-          tone="indigo"
-          onClick={() => onNavigate('minutes')}
-        />
-      </section>
+      {/* UI State Preview Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-white/80 px-4 py-2.5 text-xs">
+        <span className="font-semibold text-slate-600">Dashboard State Preview:</span>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: 'ready', label: 'Demo Data' },
+            { id: 'loading', label: 'Loading' },
+            { id: 'empty', label: 'Empty' },
+            { id: 'error', label: 'Error' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setViewMode(opt.id)}
+              className={`rounded-xl px-2.5 py-1 font-bold transition ${
+                viewMode === opt.id
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-blue-50 text-slate-600 hover:bg-blue-100'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      {/* Automation Pipeline */}
+      {viewMode === 'error' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-rose-200 bg-rose-50/90 p-5 text-sm text-rose-800"
+        >
+          <div className="flex items-center gap-3">
+            <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
+            <div>
+              <p className="font-bold">Simulated Connection Error</p>
+              <p className="text-xs text-rose-700">
+                Could not reach Supabase in preview mode. Switch back to Demo Data to inspect records.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setViewMode('ready')}
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Metric Cards */}
+      {viewMode === 'loading' ? (
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Loading metrics">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="glass-card h-32 animate-pulse rounded-3xl border border-blue-100 p-5">
+              <div className="h-3 w-24 rounded bg-blue-100" />
+              <div className="mt-4 h-7 w-14 rounded bg-blue-200/70" />
+              <div className="mt-3 h-3 w-32 rounded bg-blue-100/80" />
+            </div>
+          ))}
+        </section>
+      ) : (
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            title="Total Meetings"
+            value={viewMode === 'empty' ? 0 : meetings.length}
+            subtitle="Transcripts processed"
+            icon={CalendarDays}
+            tone="blue"
+            onClick={() => onNavigate('meetings')}
+          />
+          <MetricCard
+            title="Tasks Created"
+            value={viewMode === 'empty' ? 0 : tasks.length}
+            subtitle="Owner & deadline verified"
+            icon={CheckSquare}
+            tone="emerald"
+            onClick={() => onNavigate('tasks')}
+          />
+          <MetricCard
+            title="Pending Reviews"
+            value={viewMode === 'empty' ? 0 : pendingReviews}
+            subtitle="Missing owner or date"
+            icon={ClipboardCheck}
+            tone="amber"
+            onClick={() => onNavigate('review')}
+          />
+          <MetricCard
+            title="Minutes Awaiting Approval"
+            value={viewMode === 'empty' ? 0 : pendingMinutes}
+            subtitle="Held before attendee send"
+            icon={FileCheck2}
+            tone="indigo"
+            onClick={() => onNavigate('minutes')}
+          />
+        </section>
+      )}
+
       <AutomationFlow />
 
-      {/* Recent Meetings & Recent Activity */}
+      {/* Recent Meetings & Activity */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        {/* Recent Meetings */}
         <div className="glass-card rounded-3xl border border-blue-100/90 p-6 xl:col-span-2">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
@@ -125,17 +195,23 @@ export default function DashboardPage({
             </button>
           </div>
 
-          {meetings.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-blue-50/40 py-10 text-center">
-              <Inbox className="h-8 w-8 text-blue-400" />
-              <p className="mt-2 text-sm font-semibold text-slate-700">No meetings yet</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Submit a transcript to start generating minutes and action items.
-              </p>
+          {viewMode === 'loading' ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-14 animate-pulse rounded-2xl bg-blue-100/50" />
+              ))}
             </div>
+          ) : shownMeetings.length === 0 ? (
+            <EmptyState
+              icon={Inbox}
+              title="No meetings yet"
+              description="Submit a meeting transcript to generate verified decisions, tasks, and draft minutes."
+              actionLabel="Go to Meetings"
+              onAction={() => onNavigate('meetings')}
+            />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[540px] text-left text-sm">
+              <table className="w-full min-w-[520px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-blue-100 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <th className="pb-3">Meeting</th>
@@ -145,7 +221,7 @@ export default function DashboardPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-blue-50">
-                  {meetings.map((m) => (
+                  {shownMeetings.slice(0, 5).map((m) => (
                     <tr
                       key={m.id}
                       onClick={() => onNavigate('meetings')}
@@ -175,7 +251,6 @@ export default function DashboardPage({
           )}
         </div>
 
-        {/* Recent Activity */}
         <div className="glass-card rounded-3xl border border-blue-100/90 p-6">
           <div className="mb-4 flex items-center justify-between">
             <div>
@@ -191,13 +266,21 @@ export default function DashboardPage({
             </button>
           </div>
 
-          {activity.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-blue-200 bg-blue-50/40 p-6 text-center text-xs text-slate-500">
-              No recent activity recorded.
+          {viewMode === 'loading' ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-16 animate-pulse rounded-2xl bg-blue-100/50" />
+              ))}
             </div>
+          ) : shownActivity.length === 0 ? (
+            <EmptyState
+              icon={Clock}
+              title="No recent activity"
+              description="Pipeline events and notification alerts will appear here."
+            />
           ) : (
             <div className="space-y-3">
-              {activity.map((item) => (
+              {shownActivity.slice(0, 5).map((item) => (
                 <div
                   key={item.id}
                   className="flex items-start gap-3 rounded-2xl border border-blue-100/70 bg-white/85 p-3 shadow-xs"
