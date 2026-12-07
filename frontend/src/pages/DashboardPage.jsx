@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   CalendarDays,
   CheckSquare,
@@ -23,15 +22,18 @@ export default function DashboardPage({
   reviewQueue,
   minutesList,
   activity,
+  loading = false,
+  error = null,
+  onRefresh,
   onNavigate,
 }) {
-  const [viewMode, setViewMode] = useState('ready'); // ready | loading | empty | error
+  const effectiveMode = loading ? 'loading' : error ? 'error' : 'ready';
 
   const pendingReviews = reviewQueue.filter((r) => r.review_status === 'PENDING_REVIEW').length;
   const pendingMinutes = minutesList.filter((m) => m.approval_status === 'PENDING_APPROVAL').length;
 
-  const shownMeetings = viewMode === 'empty' ? [] : meetings;
-  const shownActivity = viewMode === 'empty' ? [] : activity;
+  const shownMeetings = meetings;
+  const shownActivity = activity;
 
   return (
     <div className="space-y-6">
@@ -45,7 +47,7 @@ export default function DashboardPage({
             </div>
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600/10 px-3 py-1 text-xs font-bold text-blue-700">
-                MeetFlow AI Assistant
+                Live Workspace
               </span>
               <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
                 Welcome back, Nishi
@@ -77,33 +79,7 @@ export default function DashboardPage({
         </div>
       </section>
 
-      {/* UI State Preview Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-white/80 px-4 py-2.5 text-xs">
-        <span className="font-semibold text-slate-600">Dashboard State Preview:</span>
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: 'ready', label: 'Demo Data' },
-            { id: 'loading', label: 'Loading' },
-            { id: 'empty', label: 'Empty' },
-            { id: 'error', label: 'Error' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setViewMode(opt.id)}
-              className={`rounded-xl px-2.5 py-1 font-bold transition ${
-                viewMode === opt.id
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-blue-50 text-slate-600 hover:bg-blue-100'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {viewMode === 'error' && (
+      {effectiveMode === 'error' && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-rose-200 bg-rose-50/90 p-5 text-sm text-rose-800"
@@ -111,28 +87,34 @@ export default function DashboardPage({
           <div className="flex items-center gap-3">
             <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
             <div>
-              <p className="font-bold">Simulated Connection Error</p>
-              <p className="text-xs text-rose-700">
-                Could not reach Supabase in preview mode. Switch back to Demo Data to inspect records.
-              </p>
+              <p className="font-bold">Supabase Read Error</p>
+              <p className="text-xs text-rose-700">{error}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setViewMode('ready')}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Retry
-          </button>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </button>
+          )}
         </div>
       )}
 
       {/* Metric Cards */}
-      {viewMode === 'loading' ? (
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Loading metrics">
+      {effectiveMode === 'loading' ? (
+        <section
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          aria-label="Loading metrics"
+        >
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="glass-card h-32 animate-pulse rounded-3xl border border-blue-100 p-5">
+            <div
+              key={i}
+              className="glass-card h-32 animate-pulse rounded-3xl border border-blue-100 p-5"
+            >
               <div className="h-3 w-24 rounded bg-blue-100" />
               <div className="mt-4 h-7 w-14 rounded bg-blue-200/70" />
               <div className="mt-3 h-3 w-32 rounded bg-blue-100/80" />
@@ -143,7 +125,7 @@ export default function DashboardPage({
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard
             title="Total Meetings"
-            value={viewMode === 'empty' ? 0 : meetings.length}
+            value={effectiveMode === 'empty' ? 0 : meetings.length}
             subtitle="Transcripts processed"
             icon={CalendarDays}
             tone="blue"
@@ -151,7 +133,7 @@ export default function DashboardPage({
           />
           <MetricCard
             title="Tasks Created"
-            value={viewMode === 'empty' ? 0 : tasks.length}
+            value={effectiveMode === 'empty' ? 0 : tasks.length}
             subtitle="Owner & deadline verified"
             icon={CheckSquare}
             tone="emerald"
@@ -159,7 +141,7 @@ export default function DashboardPage({
           />
           <MetricCard
             title="Pending Reviews"
-            value={viewMode === 'empty' ? 0 : pendingReviews}
+            value={effectiveMode === 'empty' ? 0 : pendingReviews}
             subtitle="Missing owner or date"
             icon={ClipboardCheck}
             tone="amber"
@@ -167,7 +149,7 @@ export default function DashboardPage({
           />
           <MetricCard
             title="Minutes Awaiting Approval"
-            value={viewMode === 'empty' ? 0 : pendingMinutes}
+            value={effectiveMode === 'empty' ? 0 : pendingMinutes}
             subtitle="Held before attendee send"
             icon={FileCheck2}
             tone="indigo"
@@ -195,7 +177,7 @@ export default function DashboardPage({
             </button>
           </div>
 
-          {viewMode === 'loading' ? (
+          {effectiveMode === 'loading' ? (
             <div className="space-y-3">
               {[1, 2, 3].map((i) => (
                 <div key={i} className="h-14 animate-pulse rounded-2xl bg-blue-100/50" />
@@ -205,7 +187,7 @@ export default function DashboardPage({
             <EmptyState
               icon={Inbox}
               title="No meetings yet"
-              description="Submit a meeting transcript to generate verified decisions, tasks, and draft minutes."
+              description="Submit a transcript or enable Supabase read policies to view live meetings."
               actionLabel="Go to Meetings"
               onAction={() => onNavigate('meetings')}
             />
@@ -266,7 +248,7 @@ export default function DashboardPage({
             </button>
           </div>
 
-          {viewMode === 'loading' ? (
+          {effectiveMode === 'loading' ? (
             <div className="space-y-3">
               {[1, 2, 3].map((i) => (
                 <div key={i} className="h-16 animate-pulse rounded-2xl bg-blue-100/50" />

@@ -5,6 +5,8 @@ export default function ConfirmDialog({
   open,
   title,
   message,
+  note = '',
+  submitting = false,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   tone = 'blue',
@@ -12,13 +14,13 @@ export default function ConfirmDialog({
   onCancel,
 }) {
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || submitting) return undefined;
     const onKey = (e) => {
       if (e.key === 'Escape') onCancel();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onCancel]);
+  }, [open, submitting, onCancel]);
 
   if (!open) return null;
 
@@ -49,8 +51,9 @@ export default function ConfirmDialog({
           <button
             type="button"
             onClick={onCancel}
+            disabled={submitting}
             aria-label="Close dialog"
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-blue-50 hover:text-slate-600"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-blue-50 hover:text-slate-600 disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -58,24 +61,28 @@ export default function ConfirmDialog({
 
         <p className="mt-3 text-sm leading-relaxed text-slate-600">{message}</p>
 
-        <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2 text-[11px] font-semibold text-blue-700">
-          Demo Preview Action: Updates local UI state only. No live database write or email is sent.
-        </p>
+        {note && (
+          <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2 text-[11px] font-semibold text-blue-700">
+            {note}
+          </p>
+        )}
 
         <div className="mt-5 flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            disabled={submitting}
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`rounded-2xl px-4 py-2 text-xs font-bold shadow-md transition ${confirmStyle}`}
+            disabled={submitting}
+            className={`rounded-2xl px-4 py-2 text-xs font-bold shadow-md transition disabled:cursor-not-allowed disabled:opacity-60 ${confirmStyle}`}
           >
-            {confirmLabel}
+            {submitting ? 'Submitting…' : confirmLabel}
           </button>
         </div>
       </div>

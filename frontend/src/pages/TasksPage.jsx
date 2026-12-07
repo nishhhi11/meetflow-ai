@@ -1,14 +1,37 @@
 import { useState } from 'react';
-import { CheckSquare, Calendar, User, Search, CheckCircle2 } from 'lucide-react';
+import { CheckSquare, Calendar, User, Search, CheckCircle2, RotateCcw, Loader2 } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
 import GlossyIcon from '../components/GlossyIcon';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 
-export default function TasksPage({ tasks, onToggleDemoTask }) {
+export default function TasksPage({
+  tasks,
+  taskNotice = '',
+  onDismissNotice,
+  onUpdateTaskStatus,
+}) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [classFilter, setClassFilter] = useState('ALL');
   const [query, setQuery] = useState('');
+  const [updatingTaskId, setUpdatingTaskId] = useState(null);
+  const [taskErrors, setTaskErrors] = useState({});
+
+  const handleToggleStatus = async (task) => {
+    if (!onUpdateTaskStatus || updatingTaskId) return;
+    setUpdatingTaskId(task.id);
+    setTaskErrors((prev) => ({ ...prev, [task.id]: '' }));
+    try {
+      await onUpdateTaskStatus(task);
+    } catch (err) {
+      setTaskErrors((prev) => ({
+        ...prev,
+        [task.id]: err?.message || 'Failed to update task status.',
+      }));
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
 
   const filtered = tasks.filter((t) => {
     const matchesStatus = statusFilter === 'ALL' || t.status === statusFilter;
@@ -33,6 +56,24 @@ export default function TasksPage({ tasks, onToggleDemoTask }) {
           </span>
         }
       />
+
+      {taskNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-xs font-semibold text-emerald-900"
+        >
+          <span>{taskNotice}</span>
+          {onDismissNotice && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="glass-card flex flex-col justify-between gap-3 rounded-3xl border border-blue-100/90 p-4 lg:flex-row lg:items-center">
         <div className="relative flex-1 lg:max-w-sm">
@@ -128,16 +169,37 @@ export default function TasksPage({ tasks, onToggleDemoTask }) {
                 <div className="mt-3 rounded-2xl border border-blue-100/80 bg-white/80 p-3 text-[11px] italic text-slate-500">
                   Evidence: &ldquo;{task.evidence}&rdquo;
                 </div>
+
+                {taskErrors[task.id] && (
+                  <p role="alert" className="mt-3 text-xs font-semibold text-rose-600">
+                    {taskErrors[task.id]}
+                  </p>
+                )}
               </div>
 
               <div className="mt-4 flex justify-end border-t border-blue-100/70 pt-3">
                 <button
                   type="button"
-                  onClick={() => onToggleDemoTask(task.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-50"
+                  disabled={Boolean(updatingTaskId)}
+                  onClick={() => handleToggleStatus(task)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                    task.status === 'COMPLETED'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  }`}
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {task.status === 'COMPLETED' ? 'Reopen (Demo)' : 'Mark Complete (Demo)'}
+                  {updatingTaskId === task.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : task.status === 'COMPLETED' ? (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  )}
+                  {updatingTaskId === task.id
+                    ? 'Updating…'
+                    : task.status === 'COMPLETED'
+                      ? 'Reopen Task'
+                      : 'Mark Complete'}
                 </button>
               </div>
             </article>

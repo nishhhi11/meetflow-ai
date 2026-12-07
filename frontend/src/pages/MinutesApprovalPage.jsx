@@ -5,10 +5,36 @@ import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 
-export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
+export default function MinutesApprovalPage({
+  minutesList,
+  minutesNotice = '',
+  onDismissNotice,
+  onResolveMinutes,
+}) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [query, setQuery] = useState('');
   const [confirmState, setConfirmState] = useState(null);
+  const [submittingId, setSubmittingId] = useState(null);
+  const [actionErrors, setActionErrors] = useState({});
+
+  const handleConfirm = async () => {
+    if (!confirmState || submittingId) return;
+    const { min, decision } = confirmState;
+    setSubmittingId(min.id);
+    setActionErrors((prev) => ({ ...prev, [min.id]: '' }));
+    try {
+      await onResolveMinutes(min, decision);
+      setConfirmState(null);
+    } catch (err) {
+      setActionErrors((prev) => ({
+        ...prev,
+        [min.id]: err?.message || 'Failed to submit minutes decision. Please try again.',
+      }));
+      setConfirmState(null);
+    } finally {
+      setSubmittingId(null);
+    }
+  };
 
   const filtered = minutesList.filter((m) => {
     const matchesStatus = statusFilter === 'ALL' || m.approval_status === statusFilter;
@@ -25,10 +51,28 @@ export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
         subtitle="Attendee distribution is blocked until the organizer explicitly approves the draft"
         right={
           <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200/80">
-            Demo UI Only (No Emails Sent)
+            Live Approval Gate (Emails Sent on Approve)
           </span>
         }
       />
+
+      {minutesNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-xs font-semibold text-emerald-900"
+        >
+          <span>{minutesNotice}</span>
+          {onDismissNotice && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="glass-card flex flex-col justify-between gap-3 rounded-3xl border border-blue-100/90 p-4 sm:flex-row sm:items-center">
         <div className="relative flex-1 sm:max-w-sm">
@@ -77,13 +121,16 @@ export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
         <div className="space-y-5">
           {filtered.map((min) => {
             const isPending = min.approval_status === 'PENDING_APPROVAL';
+            const decisions = Array.isArray(min.decisions) ? min.decisions : [];
+            const attendees = Array.isArray(min.attendees) ? min.attendees : [];
+
             return (
               <div key={min.id} className="glass-card rounded-3xl border border-blue-100/90 p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-blue-100 pb-4">
                   <div>
                     <h3 className="text-lg font-extrabold text-slate-900">{min.meeting_title}</h3>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {min.meeting_date} • Meeting ID: {min.meeting_id.slice(0, 8)}…
+                      {min.meeting_date} • Meeting ID: {String(min.meeting_id || '').slice(0, 8)}…
                     </p>
                   </div>
                   <StatusBadge status={min.approval_status} />
@@ -102,11 +149,15 @@ export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                         Decisions
                       </p>
-                      <ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-slate-700">
-                        {min.decisions.map((d, i) => (
-                          <li key={i}>{d}</li>
-                        ))}
-                      </ul>
+                      {decisions.length === 0 ? (
+                        <p className="mt-2 text-xs text-slate-500">No decisions recorded.</p>
+                      ) : (
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-slate-700">
+                          {decisions.map((d, i) => (
+                            <li key={i}>{typeof d === 'string' ? d : d?.decision || ''}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   </div>
 
@@ -117,7 +168,7 @@ export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
                         Attendee Recipients
                       </p>
                       <ul className="mt-2 space-y-1 text-xs font-medium text-slate-700">
-                        {min.attendees.map((email) => (
+                        {attendees.map((email) => (
                           <li key={email} className="truncate">
                             {email}
                           </li>
@@ -125,23 +176,37 @@ export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
                       </ul>
                     </div>
 
+                    {actionErrors[min.id] && (
+                      <p role="alert" className="text-xs font-semibold text-rose-600">
+                        {actionErrors[min.id]}
+                      </p>
+                    )}
+
                     {isPending && (
                       <div className="flex flex-col gap-2">
                         <button
                           type="button"
-                          onClick={() => setConfirmState({ min, status: 'APPROVED' })}
-                          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition hover:brightness-105"
+                          disabled={submittingId === min.id}
+                          onClick={() => {
+                            setActionErrors((prev) => ({ ...prev, [min.id]: '' }));
+                            setConfirmState({ min, decision: 'APPROVE' });
+                          }}
+                          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <Send className="h-3.5 w-3.5" />
-                          Approve &amp; Distribute (Demo)
+                          {submittingId === min.id ? 'Submitting…' : 'Approve & Distribute'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => setConfirmState({ min, status: 'REJECTED' })}
-                          className="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                          disabled={submittingId === min.id}
+                          onClick={() => {
+                            setActionErrors((prev) => ({ ...prev, [min.id]: '' }));
+                            setConfirmState({ min, decision: 'REJECT' });
+                          }}
+                          className="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <XCircle className="h-3.5 w-3.5" />
-                          Reject Draft (Demo)
+                          Reject Draft
                         </button>
                       </div>
                     )}
@@ -155,23 +220,28 @@ export default function MinutesApprovalPage({ minutesList, onResolveMinutes }) {
 
       <ConfirmDialog
         open={Boolean(confirmState)}
+        submitting={Boolean(submittingId)}
         title={
-          confirmState?.status === 'APPROVED'
-            ? 'Approve & Distribute Minutes (Demo)?'
-            : 'Reject Draft Minutes (Demo)?'
+          confirmState?.decision === 'APPROVE'
+            ? 'Approve & Distribute Minutes?'
+            : 'Reject Draft Minutes?'
         }
         message={
-          confirmState?.status === 'APPROVED'
-            ? `Approve minutes for "${confirmState?.min?.meeting_title}" and simulate distribution to ${confirmState?.min?.attendees?.length || 0} attendee(s)?`
+          confirmState?.decision === 'APPROVE'
+            ? `Approve minutes for "${confirmState?.min?.meeting_title}" and distribute to ${confirmState?.min?.attendees?.length || 0} attendee(s)?`
             : `Reject draft minutes for "${confirmState?.min?.meeting_title}"? Attendees will not receive any email.`
         }
-        confirmLabel={confirmState?.status === 'APPROVED' ? 'Approve (Demo)' : 'Reject (Demo)'}
-        tone={confirmState?.status === 'APPROVED' ? 'blue' : 'rose'}
-        onCancel={() => setConfirmState(null)}
-        onConfirm={() => {
-          onResolveMinutes(confirmState.min, confirmState.status);
-          setConfirmState(null);
+        note={
+          confirmState?.decision === 'APPROVE'
+            ? 'Live Action: Marks minutes approved in Supabase, sets meeting to COMPLETED, and emails attendees via n8n.'
+            : 'Live Action: Marks minutes rejected in Supabase without sending any email.'
+        }
+        confirmLabel={confirmState?.decision === 'APPROVE' ? 'Approve & Send' : 'Reject Draft'}
+        tone={confirmState?.decision === 'APPROVE' ? 'blue' : 'rose'}
+        onCancel={() => {
+          if (!submittingId) setConfirmState(null);
         }}
+        onConfirm={handleConfirm}
       />
     </div>
   );

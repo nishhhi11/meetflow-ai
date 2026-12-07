@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { CalendarDays, Search, Users, MessageSquareQuote, HelpCircle, PlusCircle } from 'lucide-react';
+import {
+  CalendarDays,
+  Search,
+  Users,
+  MessageSquareQuote,
+  HelpCircle,
+  PlusCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
 import GlossyIcon from '../components/GlossyIcon';
 import PageHeader from '../components/PageHeader';
@@ -12,7 +20,12 @@ const STATUS_FILTERS = [
   { id: 'COMPLETED', label: 'Completed' },
 ];
 
-export default function MeetingsPage({ meetings, onAddDemoMeeting }) {
+export default function MeetingsPage({
+  meetings,
+  submissionNotice = '',
+  onDismissNotice,
+  onSubmitTranscript,
+}) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedId, setSelectedId] = useState(meetings[0]?.id || null);
@@ -43,10 +56,31 @@ export default function MeetingsPage({ meetings, onAddDemoMeeting }) {
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/25 transition hover:brightness-105 sm:text-sm"
           >
             <PlusCircle className="h-4 w-4" />
-            Submit Transcript (Demo)
+            Submit Transcript
           </button>
         }
       />
+
+      {submissionNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            {submissionNotice}
+          </span>
+          {onDismissNotice && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="rounded-lg px-2 py-1 text-emerald-700 hover:bg-emerald-100"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Search & Filter */}
       <div className="glass-card flex flex-col justify-between gap-3 rounded-3xl border border-blue-100/90 p-4 sm:flex-row sm:items-center">
@@ -180,13 +214,17 @@ export default function MeetingsPage({ meetings, onAddDemoMeeting }) {
                       <Users className="h-3.5 w-3.5 text-blue-500" />
                       Attendees
                     </h4>
-                    <ul className="mt-2 space-y-1 text-xs font-medium text-slate-700">
-                      {selected.attendees.map((email) => (
-                        <li key={email} className="truncate">
-                          {email}
-                        </li>
-                      ))}
-                    </ul>
+                    {selected.attendees.length === 0 ? (
+                      <p className="mt-2 text-xs text-slate-500">Restricted or none listed.</p>
+                    ) : (
+                      <ul className="mt-2 space-y-1 text-xs font-medium text-slate-700">
+                        {selected.attendees.map((email) => (
+                          <li key={email} className="truncate">
+                            {email}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
 
                   <div className="rounded-2xl border border-blue-100/80 bg-white/80 p-4">
@@ -214,9 +252,9 @@ export default function MeetingsPage({ meetings, onAddDemoMeeting }) {
       <SubmitTranscriptModal
         open={showSubmitModal}
         onClose={() => setShowSubmitModal(false)}
-        onSubmitDemo={(payload) => {
-          const newId = onAddDemoMeeting(payload);
-          setSelectedId(newId);
+        onSubmit={async (payload) => {
+          const newId = await onSubmitTranscript(payload);
+          if (newId) setSelectedId(newId);
         }}
       />
     </div>

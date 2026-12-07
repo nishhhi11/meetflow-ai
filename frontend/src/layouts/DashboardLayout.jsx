@@ -8,27 +8,35 @@ import {
   Bell,
   Menu,
   X,
-  Database,
-  Sparkles,
+  RefreshCw,
+  LogOut,
+  UserCheck,
 } from 'lucide-react';
 import RobotMascot from '../components/RobotMascot';
 
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'meetings', label: 'Meetings', icon: CalendarDays },
-  { id: 'tasks', label: 'Tasks', icon: CheckSquare },
-  { id: 'review', label: 'Review Queue', icon: ClipboardCheck, badgeKey: 'review' },
-  { id: 'minutes', label: 'Minutes Approval', icon: FileCheck2, badgeKey: 'minutes' },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'organizer', 'member'] },
+  { id: 'meetings', label: 'Meetings', icon: CalendarDays, roles: ['admin', 'organizer', 'member'] },
+  { id: 'tasks', label: 'Tasks', icon: CheckSquare, roles: ['admin', 'organizer', 'member'] },
+  { id: 'review', label: 'Review Queue', icon: ClipboardCheck, badgeKey: 'review', roles: ['admin', 'organizer'] },
+  { id: 'minutes', label: 'Minutes Approval', icon: FileCheck2, badgeKey: 'minutes', roles: ['admin', 'organizer', 'member'] },
+  { id: 'notifications', label: 'Notifications', icon: Bell, roles: ['admin', 'organizer'] },
 ];
 
 export default function DashboardLayout({
   activePage,
   onNavigate,
   badges = {},
+  member,
+  isLive = false,
+  loading = false,
+  onRefresh,
+  onSignOut,
   children,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const role = member?.role || 'member';
+  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(role));
 
   useEffect(() => {
     if (!mobileOpen) return undefined;
@@ -39,7 +47,7 @@ export default function DashboardLayout({
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileOpen]);
 
-  const currentNav = NAV_ITEMS.find((item) => item.id === activePage) || NAV_ITEMS[0];
+  const currentNav = visibleNav.find((item) => item.id === activePage) || visibleNav[0];
 
   const renderSidebar = () => (
     <div className="flex h-full flex-col justify-between bg-gradient-to-b from-white via-[#F6FAFF] to-[#EBF3FF] px-4 py-6">
@@ -62,7 +70,7 @@ export default function DashboardLayout({
         </div>
 
         <nav className="space-y-1.5" aria-label="Main Navigation">
-          {NAV_ITEMS.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const isActive = activePage === item.id;
             const badgeCount = item.badgeKey ? badges[item.badgeKey] || 0 : 0;
@@ -101,14 +109,31 @@ export default function DashboardLayout({
         </nav>
       </div>
 
-      <div className="mt-6 rounded-2xl border border-blue-100 bg-white/85 p-3.5 shadow-sm">
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-          <Database className="h-3.5 w-3.5 text-blue-600" />
-          <span>UI Preview Mode</span>
+      {/* Authenticated Member Card + Sign Out */}
+      <div className="mt-6 space-y-2.5">
+        <div className="rounded-2xl border border-blue-100 bg-white/90 p-3.5 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <UserCheck className="h-4 w-4 shrink-0 text-blue-600" />
+              <span className="truncate text-xs font-extrabold text-slate-900">
+                {member?.display_name || member?.email}
+              </span>
+            </div>
+            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-700 ring-1 ring-blue-200/70">
+              {role}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-[11px] text-slate-500">{member?.email}</p>
         </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-          Interactive demo state only. Live Supabase &amp; n8n webhook calls are disabled.
-        </p>
+
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-blue-100 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign Out
+        </button>
       </div>
     </div>
   );
@@ -120,7 +145,12 @@ export default function DashboardLayout({
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
             className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
@@ -156,10 +186,37 @@ export default function DashboardLayout({
               </h1>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50/90 px-3 py-1 text-xs font-semibold text-blue-700">
-              <Sparkles className="h-3.5 w-3.5" />
-              Demo Data Preview
-            </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                  isLive
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : loading
+                      ? 'border-blue-200 bg-blue-50 text-blue-700'
+                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    isLive ? 'bg-emerald-500' : loading ? 'bg-blue-500 animate-pulse' : 'bg-rose-500'
+                  }`}
+                />
+                {isLive ? 'LIVE DATA' : loading ? 'CONNECTING' : 'SYNC ERROR'}
+              </span>
+
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  disabled={loading}
+                  aria-label="Refresh Supabase data"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-bold text-blue-700 shadow-xs transition hover:bg-blue-50 disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+              )}
+            </div>
           </div>
         </header>
 

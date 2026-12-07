@@ -7,18 +7,24 @@ import ConfirmDialog from '../components/ConfirmDialog';
 
 const EMAIL_RE = /^[^@ ]+@[^@ ]+[.][^@ ]+$/;
 
-export default function ReviewQueuePage({ items, onResolveDemoItem }) {
+export default function ReviewQueuePage({
+  items,
+  reviewNotice = '',
+  onDismissNotice,
+  onResolveItem,
+}) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [query, setQuery] = useState('');
   const [formState, setFormState] = useState({});
   const [formErrors, setFormErrors] = useState({});
   const [confirmState, setConfirmState] = useState(null);
+  const [submittingId, setSubmittingId] = useState(null);
 
   const getDraft = (item) =>
     formState[item.id] || {
-      owner_name: item.proposed_owner || 'Nishi',
-      owner_email: 'chopdanishi.11@gmail.com',
-      due_date: item.proposed_due_date || '2026-12-08',
+      owner_name: item.proposed_owner || '',
+      owner_email: item.proposed_owner_email || '',
+      due_date: item.proposed_due_date || '',
     };
 
   const updateField = (item, field, value) => {
@@ -40,7 +46,26 @@ export default function ReviewQueuePage({ items, onResolveDemoItem }) {
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(draft.due_date)) {
       return setFormErrors((p) => ({ ...p, [item.id]: 'Due date (YYYY-MM-DD) is required.' }));
     }
-    setConfirmState({ item, decision: 'APPROVED', draft });
+    setConfirmState({ item, decision: 'APPROVE', draft });
+  };
+
+  const handleConfirm = async () => {
+    if (!confirmState || submittingId) return;
+    const { item, decision, draft } = confirmState;
+    setSubmittingId(item.id);
+    setFormErrors((prev) => ({ ...prev, [item.id]: '' }));
+    try {
+      await onResolveItem(item.id, decision, draft);
+      setConfirmState(null);
+    } catch (err) {
+      setFormErrors((prev) => ({
+        ...prev,
+        [item.id]: err?.message || 'Failed to submit review decision. Please try again.',
+      }));
+      setConfirmState(null);
+    } finally {
+      setSubmittingId(null);
+    }
   };
 
   const filtered = items.filter((item) => {
@@ -59,11 +84,29 @@ export default function ReviewQueuePage({ items, onResolveDemoItem }) {
         title="Human Review Queue"
         subtitle="Incomplete action items are held here—never auto-created with guessed owners or dates"
         right={
-          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200/80">
-            Demo UI Only (No Live Webhook)
+          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
+            Live n8n Review Workflow
           </span>
         }
       />
+
+      {reviewNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-xs font-semibold text-emerald-900"
+        >
+          <span>{reviewNotice}</span>
+          {onDismissNotice && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="glass-card flex flex-col justify-between gap-3 rounded-3xl border border-blue-100/90 p-4 sm:flex-row sm:items-center">
         <div className="relative flex-1 sm:max-w-sm">
@@ -172,16 +215,21 @@ export default function ReviewQueuePage({ items, onResolveDemoItem }) {
                       <div className="flex gap-2">
                         <button
                           type="button"
+                          disabled={submittingId === item.id}
                           onClick={() => requestApprove(item)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <Check className="h-3.5 w-3.5" />
-                          Approve (Demo)
+                          {submittingId === item.id ? 'Submitting…' : 'Approve'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => setConfirmState({ item, decision: 'REJECTED' })}
-                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                          disabled={submittingId === item.id}
+                          onClick={() => {
+                            setFormErrors((prev) => ({ ...prev, [item.id]: '' }));
+                            setConfirmState({ item, decision: 'REJECT' });
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <X className="h-3.5 w-3.5" />
                           Reject
@@ -198,23 +246,26 @@ export default function ReviewQueuePage({ items, onResolveDemoItem }) {
 
       <ConfirmDialog
         open={Boolean(confirmState)}
+        submitting={Boolean(submittingId)}
         title={
-          confirmState?.decision === 'APPROVED'
-            ? 'Approve Review Item (Demo)?'
-            : 'Reject Review Item (Demo)?'
+          confirmState?.decision === 'APPROVE'
+            ? 'Approve Review Item?'
+            : 'Reject Review Item?'
         }
         message={
-          confirmState?.decision === 'APPROVED'
+          confirmState?.decision === 'APPROVE'
             ? `Assign "${confirmState?.item?.task_title}" to ${confirmState?.draft?.owner_name} (${confirmState?.draft?.owner_email}) due ${confirmState?.draft?.due_date}?`
             : `Reject "${confirmState?.item?.task_title}" so it will not become a task?`
         }
-        confirmLabel={confirmState?.decision === 'APPROVED' ? 'Approve (Demo)' : 'Reject (Demo)'}
-        tone={confirmState?.decision === 'APPROVED' ? 'emerald' : 'rose'}
-        onCancel={() => setConfirmState(null)}
-        onConfirm={() => {
-          onResolveDemoItem(confirmState.item.id, confirmState.decision, confirmState.draft);
-          setConfirmState(null);
+        note="Live Action: Submits your decision to MeetFlow AI (n8n), updates Supabase, and notifies the assigned owner if approved."
+        confirmLabel={
+          confirmState?.decision === 'APPROVE' ? 'Approve & Create Task' : 'Reject Item'
+        }
+        tone={confirmState?.decision === 'APPROVE' ? 'emerald' : 'rose'}
+        onCancel={() => {
+          if (!submittingId) setConfirmState(null);
         }}
+        onConfirm={handleConfirm}
       />
     </div>
   );
