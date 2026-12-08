@@ -59,18 +59,18 @@ export default function DashboardPage({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-3">
+          <div className="flex w-full shrink-0 flex-col gap-2.5 sm:w-56">
             <button
               type="button"
               onClick={() => onNavigate('review')}
-              className="inline-flex items-center gap-2 rounded-2xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-bold text-blue-700 shadow-xs transition hover:bg-blue-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-bold text-blue-700 shadow-xs transition hover:bg-blue-50"
             >
               Review Queue ({pendingReviews})
             </button>
             <button
               type="button"
               onClick={() => onNavigate('minutes')}
-              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-blue-500/25 transition hover:brightness-105"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-blue-500/25 transition hover:brightness-105"
             >
               Approve Minutes ({pendingMinutes})
               <ArrowRight className="h-4 w-4" />

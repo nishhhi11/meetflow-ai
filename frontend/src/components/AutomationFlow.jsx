@@ -56,18 +56,23 @@ export default function AutomationFlow() {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {STEPS.map((step, index) => (
-          <div key={step.title} className="relative flex items-center gap-2">
+          <div key={step.title} className="relative flex">
             <div className="flex w-full items-center gap-3 rounded-2xl border border-blue-100/80 bg-white/85 p-3.5 shadow-sm transition hover:border-blue-200 hover:bg-white">
               <GlossyIcon icon={step.icon} tone={step.tone} size="sm" />
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-slate-900">{step.title}</p>
-                <p className="truncate text-xs text-slate-500">{step.detail}</p>
+                <p className="text-sm font-bold leading-snug text-slate-900">{step.title}</p>
+                <p className="mt-0.5 text-xs leading-snug text-slate-500">{step.detail}</p>
               </div>
             </div>
             {index < STEPS.length - 1 && (
-              <ArrowRight className="hidden h-4 w-4 shrink-0 text-blue-300 lg:block" />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-4 top-1/2 z-10 hidden w-4 -translate-y-1/2 items-center justify-center lg:flex"
+              >
+                <ArrowRight className="h-3.5 w-3.5 text-blue-400" />
+              </span>
             )}
           </div>
         ))}

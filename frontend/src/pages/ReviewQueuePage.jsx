@@ -188,14 +188,14 @@ export default function ReviewQueuePage({
                         {err}
                       </p>
                     )}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto_auto]">
                       <input
                         type="text"
                         aria-label="Confirmed owner name"
                         value={draft.owner_name}
                         onChange={(e) => updateField(item, 'owner_name', e.target.value)}
                         placeholder="Confirmed Owner"
-                        className="rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-blue-400"
+                        className="h-10 rounded-xl border border-blue-100 bg-white px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-400"
                       />
                       <input
                         type="email"
@@ -203,38 +203,36 @@ export default function ReviewQueuePage({
                         value={draft.owner_email}
                         onChange={(e) => updateField(item, 'owner_email', e.target.value)}
                         placeholder="Owner Email"
-                        className="rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-blue-400"
+                        className="h-10 rounded-xl border border-blue-100 bg-white px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-400"
                       />
                       <input
                         type="date"
                         aria-label="Confirmed due date"
                         value={draft.due_date}
                         onChange={(e) => updateField(item, 'due_date', e.target.value)}
-                        className="rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-blue-400"
+                        className="h-10 rounded-xl border border-blue-100 bg-white px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-400"
                       />
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={submittingId === item.id}
-                          onClick={() => requestApprove(item)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          {submittingId === item.id ? 'Submitting…' : 'Approve'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={submittingId === item.id}
-                          onClick={() => {
-                            setFormErrors((prev) => ({ ...prev, [item.id]: '' }));
-                            setConfirmState({ item, decision: 'REJECT' });
-                          }}
-                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Reject
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={submittingId === item.id}
+                        onClick={() => requestApprove(item)}
+                        className="inline-flex h-10 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        {submittingId === item.id ? 'Submitting…' : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingId === item.id}
+                        onClick={() => {
+                          setFormErrors((prev) => ({ ...prev, [item.id]: '' }));
+                          setConfirmState({ item, decision: 'REJECT' });
+                        }}
+                        className="inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-4 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Reject
+                      </button>
                     </div>
                   </div>
                 )}

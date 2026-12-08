@@ -136,7 +136,7 @@ export default function MinutesApprovalPage({
                   <StatusBadge status={min.approval_status} />
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="mt-4 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
                   <div className="space-y-3 lg:col-span-2">
                     <div className="rounded-2xl border border-blue-100/80 bg-white/85 p-4">
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -161,8 +161,8 @@ export default function MinutesApprovalPage({
                     </div>
                   </div>
 
-                  <div className="space-y-3">
-                    <div className="rounded-2xl border border-blue-100/80 bg-white/85 p-4">
+                  <div className="flex flex-col gap-3">
+                    <div className="flex-1 rounded-2xl border border-blue-100/80 bg-white/85 p-4">
                       <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
                         <Users className="h-3.5 w-3.5 text-blue-500" />
                         Attendee Recipients

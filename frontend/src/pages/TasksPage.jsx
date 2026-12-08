@@ -123,6 +123,7 @@ export default function TasksPage({
           title="No tasks match your filters"
           description="Adjust your search or status filter to view action items."
           actionLabel="Reset Filters"
+          className="min-h-[280px]"
           onAction={() => {
             setQuery('');
             setStatusFilter('ALL');

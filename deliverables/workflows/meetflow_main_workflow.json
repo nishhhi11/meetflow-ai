@@ -1,0 +1,2178 @@
+{
+  "name": "MeetFlow AI",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "MeetFlow AI - Submit Meeting Transcript",
+        "formDescription": "Paste your meeting notes or transcript. MeetFlow AI will write the minutes, save tasks and email the organizer for approval.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Meeting Title",
+              "fieldName": "meeting_title",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Meeting Date",
+              "fieldType": "date",
+              "fieldName": "meeting_date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Organizer Email",
+              "fieldType": "email",
+              "fieldName": "organizer_email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Attendee Emails (comma separated)",
+              "fieldType": "textarea",
+              "fieldName": "attendee_emails",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Meeting Transcript / Notes",
+              "fieldType": "textarea",
+              "fieldName": "meeting_transcript",
+              "placeholder": "Paste the transcript or notes here",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "meetflow-ai-intake",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Transcript received. The organizer will get an email to approve the minutes."
+            }
+          }
+        }
+      },
+      "id": "b4ae0d79-9071-4c89-84dd-8d5bff29c916",
+      "name": "Meeting Intake Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "position": [
+        -160,
+        480
+      ],
+      "webhookId": "fecc82a4-b9d7-4ed6-adca-24563d69c92a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Accepts the n8n form OR the React webhook (POST JSON body) and outputs one common shape.\n// Webhook body: { meeting_title, meeting_date (YYYY-MM-DD), organizer_email,\n//   attendee_emails: \"a@x.com, b@y.com\" OR [\"a@x.com\"] OR [{name, email}], meeting_transcript }\nconst j = $input.first().json;\nconst isHook = j.body && typeof j.body === 'object';\nconst b = isHook ? j.body : j;\nlet att = b.attendee_emails;\nif (Array.isArray(att)) att = att.map(a => (a && typeof a === 'object') ? a.email : a).join(',');\nreturn [{ json: {\n  meeting_title: b.meeting_title,\n  meeting_date: b.meeting_date,\n  organizer_email: b.organizer_email,\n  attendee_emails: att,\n  meeting_transcript: b.meeting_transcript,\n  intake_source: isHook ? 'webhook' : 'form'\n} }];"
+      },
+      "id": "67f3640c-3826-4a6f-85f5-12877e718058",
+      "name": "Normalize Intake",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meetflow-ai-intake-api",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "fba23397-2739-4522-83a0-54b6a50ba297",
+      "name": "Meeting Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -112,
+        608
+      ],
+      "webhookId": "6d1f6b0e-3c0a-4a52-9f43-2b0f6d3a7e11"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "team_members_json",
+              "type": "string",
+              "value": "[{\"name\":\"Nishi\",\"email\":\"chopdanishi.11@gmail.com\"},{\"name\":\"Nishii\",\"email\":\"nishiichopda.11@gmail.com\"}]"
+            },
+            {
+              "id": "c2",
+              "name": "dashboard_url",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "c3",
+              "name": "review_form_url",
+              "type": "string",
+              "value": "https://amank09.app.n8n.cloud/form/meetflow-review-queue-supabase"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "0621f431-3212-4854-b523-5e91189eb0d7",
+      "name": "Workflow Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        592,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates input BEFORE spending AI tokens, prepares transcript text and builds idempotency ids.\nconst f = $input.first().json;\nconst issues = [];\nconst clean = v => String(v == null ? '' : v).trim();\nconst emailOk = e => /^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(e);\nconst isoDate = s => {\n  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s)) return false;\n  const d = new Date(s + 'T00:00:00Z');\n  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;\n};\n// --- transcript preparation ---\nlet transcript = clean(f.meeting_transcript)\n  .replace(/\\r\\n?/g, '\\n')\n  .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '')\n  .replace(/[^\\S\\n]+/g, ' ')\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .trim();\nconst MAX = 50000;\nconst truncated = transcript.length > MAX;\nif (truncated) transcript = transcript.slice(0, MAX);\nconst words = transcript.split(/\\s+/).filter(w => w);\nconst letters = (transcript.match(/[A-Za-z]/g) || []).length;\nif (!transcript) issues.push('EMPTY_TRANSCRIPT: no transcript text was provided');\nelse if (transcript.length < 50 || words.length < 8) issues.push('TRANSCRIPT_TOO_SHORT: fewer than 50 characters or 8 words, nothing reliable can be extracted');\nelse if (letters / transcript.length < 0.4) issues.push('INVALID_TRANSCRIPT: text does not look like meeting notes');\nconst title = clean(f.meeting_title);\nif (!title) issues.push('MISSING_MEETING_TITLE');\nconst date = clean(f.meeting_date);\nif (!isoDate(date)) issues.push('INVALID_MEETING_DATE: expected YYYY-MM-DD');\nconst organizer = clean(f.organizer_email).toLowerCase();\nif (!emailOk(organizer)) issues.push('INVALID_ORGANIZER_EMAIL');\nconst attendees = clean(f.attendee_emails).toLowerCase().replace(/[^a-z0-9@._+,;-]+/g, ',').split(/[,;]+/).filter(x => x);\nconst uniqueAttendees = attendees.filter((a, i) => attendees.indexOf(a) === i);\nconst badAttendees = uniqueAttendees.filter(a => !emailOk(a));\nif (uniqueAttendees.length === 0) issues.push('NO_ATTENDEES: at least one attendee email is required');\nif (badAttendees.length) issues.push('INVALID_ATTENDEE_EMAILS: ' + badAttendees.join(', '));\n// --- confirmed team (owners). Optional: without it every task goes to human review. ---\nlet team = [];\ntry { team = JSON.parse(f.team_members_json); } catch (e) { team = []; }\nif (!Array.isArray(team)) team = [];\nteam = team.filter(t => t && clean(t.name) && emailOk(clean(t.email).toLowerCase())).map(t => ({ name: clean(t.name), email: clean(t.email).toLowerCase() }));\n// --- deterministic ids so a retry of the same submission never duplicates records ---\nconst hash = s => {\n  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;\n  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }\n  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');\n};\nconst key = title.toLowerCase() + '|' + date + '|' + organizer + '|' + transcript;\nconst hex = hash(key + 'a') + hash(key + 'b');\nconst meetingId = hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-4' + hex.slice(13, 16) + '-8' + hex.slice(17, 20) + '-' + hex.slice(20, 32);\nconst cfgPlaceholder = v => !v || /placeholder/i.test(String(v));\nreturn [{ json: {\n  valid: issues.length === 0,\n  issues,\n  meeting_id: meetingId,\n  meeting_key: hex,\n  meeting_title: title || 'Untitled meeting',\n  meeting_date: date,\n  organizer_email: organizer,\n  attendees: uniqueAttendees,\n  attendees_csv: uniqueAttendees.join(', '),\n  transcript,\n  transcript_truncated: truncated,\n  intake_source: f.intake_source,\n  team,\n  dashboard_url: cfgPlaceholder(f.dashboard_url) ? '' : clean(f.dashboard_url),\n  review_form_url: cfgPlaceholder(f.review_form_url) ? '' : clean(f.review_form_url)\n} }];"
+      },
+      "id": "b1998938-d5f2-4a60-8323-65892fae7ca0",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "36d655f8-5883-4d0b-b1af-dcd198470c8c",
+      "name": "Is Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1040,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "meetings",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $json.meeting_key }}"
+            },
+            {
+              "fieldId": "meeting_title",
+              "fieldValue": "={{ $json.meeting_title }}"
+            },
+            {
+              "fieldId": "meeting_date",
+              "fieldValue": "={{ $json.meeting_date }}"
+            },
+            {
+              "fieldId": "organizer_email",
+              "fieldValue": "={{ $json.organizer_email }}"
+            },
+            {
+              "fieldId": "attendees",
+              "fieldValue": "={{ $json.attendees }}"
+            },
+            {
+              "fieldId": "transcript",
+              "fieldValue": "={{ $json.transcript }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "PROCESSING"
+            },
+            {
+              "fieldId": "dashboard_url",
+              "fieldValue": "={{ $json.dashboard_url }}"
+            }
+          ]
+        }
+      },
+      "id": "bd0bfe56-f11e-414a-8f6f-03aadfc4c338",
+      "name": "Save Meeting Record",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        1104
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$json.error || String(($json.error && $json.error.message) || $json.error).toLowerCase().includes(\"duplicate\") }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "887ec952-3978-4821-a127-7b81bf19111e"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dbf482c1-8053-47f4-a947-07db7565e896",
+      "name": "Meeting Saved Or Already Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1328,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Meeting title: {{ $(\"Validate Input\").first().json.meeting_title }}\nMeeting date: {{ $(\"Validate Input\").first().json.meeting_date }}\nConfirmed team members (owners that can be matched to an email): {{ JSON.stringify($(\"Validate Input\").first().json.team.map(t => t.name)) }}\n\nTranscript:\n\"\"\"\n{{ $(\"Validate Input\").first().json.transcript }}\n\"\"\"",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a careful meeting-minutes analyst. Extract structured data from the transcript.\nSTRICT RULES - never break them:\n1. Use ONLY information stated in the transcript. Never invent or assume owners, deadlines, tasks, decisions or facts. Preserve the original meaning.\n2. Never assume a task owner. If nobody is clearly assigned (for example \"we should\" or \"someone\"), owner is null.\n3. Never generate a deadline. due_date must be YYYY-MM-DD and only when a date is stated, or a relative date (for example \"next Friday\") that can be converted with certainty from the meeting date. Otherwise due_date is null.\n4. Whenever owner, due_date, description or evidence is missing or unclear, return null for it, set requires_review to true and explain in ambiguity_note.\n5. evidence must be an exact, word-for-word quote copied from the transcript. Never paraphrase. Every decision and every action item needs one.\n6. decisions are things the group explicitly agreed on. Ideas that were only proposed, floated or left open are NOT decisions: put them in suggestions (with evidence).\n7. ambiguities lists statements whose meaning, owner or timing is unclear, with the reason.\n8. open_questions are questions raised and left unresolved.\n9. summary is 2 to 4 factual sentences.\n10. If there are no items for a list, return an empty array."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "4139c5f5-e899-4d0a-81b5-152fdb3b2c35",
+      "name": "Meeting Analyzer (Gemini)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1088,
+        -144
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxOutputTokens": 8192,
+          "temperature": 0
+        }
+      },
+      "id": "0d7c15d2-1978-433c-9d13-439532f25f5b",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1104,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"meeting_title\": { \"type\": [\"string\", \"null\"] },\n    \"meeting_date\": { \"type\": [\"string\", \"null\"] },\n    \"summary\": { \"type\": \"string\" },\n    \"decisions\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"decision\": { \"type\": \"string\" },\n          \"evidence\": { \"type\": [\"string\", \"null\"] }\n        },\n        \"required\": [\"decision\", \"evidence\"]\n      }\n    },\n    \"suggestions\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"suggestion\": { \"type\": \"string\" },\n          \"evidence\": { \"type\": [\"string\", \"null\"] }\n        },\n        \"required\": [\"suggestion\", \"evidence\"]\n      }\n    },\n    \"action_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"task_title\": { \"type\": [\"string\", \"null\"] },\n          \"description\": { \"type\": [\"string\", \"null\"] },\n          \"owner\": { \"type\": [\"string\", \"null\"] },\n          \"due_date\": { \"type\": [\"string\", \"null\"] },\n          \"evidence\": { \"type\": [\"string\", \"null\"] },\n          \"ambiguity_note\": { \"type\": [\"string\", \"null\"] },\n          \"requires_review\": { \"type\": \"boolean\" }\n        },\n        \"required\": [\"task_title\", \"description\", \"owner\", \"due_date\", \"evidence\", \"ambiguity_note\", \"requires_review\"]\n      }\n    },\n    \"ambiguities\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"statement\": { \"type\": \"string\" },\n          \"reason\": { \"type\": \"string\" }\n        },\n        \"required\": [\"statement\", \"reason\"]\n      }\n    },\n    \"open_questions\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } }\n  },\n  \"required\": [\"meeting_title\", \"meeting_date\", \"summary\", \"decisions\", \"suggestions\", \"action_items\", \"ambiguities\", \"open_questions\"]\n}",
+        "autoFix": true,
+        "customizeRetryPrompt": true
+      },
+      "id": "8d7e8f2e-f04d-47c1-ba56-73c215a330ab",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1232,
+        80
+      ],
+      "alwaysOutputData": false,
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hallucination guard. The AI output is NEVER trusted blindly.\nconst ctx = $('Validate Input').first().json;\nconst j = $input.first().json;\nlet ai = j.output !== undefined ? j.output : (j.text !== undefined ? j.text : j);\nif (typeof ai === 'string') {\n  try { ai = JSON.parse(ai); } catch (e) { throw new Error('INVALID_JSON: the AI response is not valid JSON'); }\n}\nif (!ai || typeof ai !== 'object' || Array.isArray(ai)) throw new Error('INVALID_JSON: the AI response is not a JSON object');\nconst bad = [];\nif (typeof ai.summary !== 'string' || !ai.summary.trim()) bad.push('summary');\n['decisions', 'action_items', 'open_questions'].forEach(k => { if (!Array.isArray(ai[k])) bad.push(k); });\nif (bad.length) throw new Error('INVALID_SCHEMA: missing or wrong type: ' + bad.join(', '));\n\nconst norm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst tNorm = ' ' + norm(ctx.transcript) + ' ';\nconst evidenceOk = ev => { const n = norm(ev); return n.length >= 8 && tNorm.indexOf(n) !== -1; };\nconst clean = v => (v === undefined || v === null || String(v).trim() === '') ? null : String(v).trim();\nconst team = ctx.team || [];\nconst findMember = o => {\n  if (!o) return null;\n  const n = norm(o);\n  let m = team.filter(t => norm(t.name) === n || norm(t.email) === n);\n  if (m.length === 0) m = team.filter(t => norm(t.name).split(' ')[0] === n);\n  return m.length === 1 ? m[0] : null;\n};\nconst isoDate = s => {\n  if (typeof s !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s)) return false;\n  const d = new Date(s + 'T00:00:00Z');\n  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;\n};\n// A deadline is only trusted when the quoted evidence actually talks about time.\nconst timeWords = /\\b(\\d{1,4}|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|tonight|next week|this week|end of|eod|eow|eom|january|february|march|april|may|june|july|august|september|october|november|december)\\b/i;\n\nconst tasks = ai.action_items.map(t0 => {\n  const t = (t0 && typeof t0 === 'object') ? t0 : {};\n  const issues = [];\n  const title = clean(t.task_title);\n  const owner = clean(t.owner);\n  const due = clean(t.due_date);\n  const evidence = clean(t.evidence);\n  const evidenceVerified = !!evidence && evidenceOk(evidence);\n  if (!title) issues.push('Missing task title');\n  if (!evidence) issues.push('Missing supporting evidence');\n  else if (!evidenceVerified) issues.push('Evidence quote not found in the transcript');\n  const member = findMember(owner);\n  const ownerVerified = !!member;\n  if (!owner) issues.push('Owner not stated');\n  else if (!member) issues.push('Owner is not a confirmed team member with an email (or is ambiguous)');\n  let deadlineOk = false;\n  if (!due) issues.push('Due date not stated');\n  else if (!isoDate(due)) issues.push('Due date is not a valid YYYY-MM-DD date');\n  else if (ctx.meeting_date && due < ctx.meeting_date) issues.push('Due date is before the meeting date');\n  else if (!evidenceVerified || !timeWords.test(evidence)) issues.push('Due date is not supported by the transcript evidence');\n  else deadlineOk = true;\n  if (clean(t.ambiguity_note)) issues.push('Ambiguity: ' + clean(t.ambiguity_note));\n  else if (t.requires_review === true) issues.push('AI flagged this task for review');\n  return {\n    task_title: title, description: clean(t.description),\n    owner: member ? member.name : owner, owner_email: member ? member.email : null,\n    due_date: due, evidence, issues,\n    evidence_verified: evidenceVerified, owner_verified: ownerVerified, deadline_supported: deadlineOk\n  };\n});\n\nconst decisions = [];\nai.decisions.forEach(d0 => {\n  const d = typeof d0 === 'string' ? { decision: d0, evidence: null } : (d0 || {});\n  const text = clean(d.decision);\n  if (!text) return;\n  decisions.push({ decision: text, evidence: clean(d.evidence), supported: evidenceOk(d.evidence) });\n});\nconst listOf = (a, k) => (Array.isArray(a) ? a : []).map(x => (x && typeof x === 'object') ? x : { [k]: String(x) });\n\nreturn [{ json: {\n  meeting_id: ctx.meeting_id,\n  meeting_title: ctx.meeting_title,\n  meeting_date: ctx.meeting_date,\n  organizer_email: ctx.organizer_email,\n  attendees: ctx.attendees,\n  attendees_csv: ctx.attendees_csv,\n  dashboard_url: ctx.dashboard_url,\n  review_form_url: ctx.review_form_url,\n  summary: ai.summary.trim(),\n  decisions,\n  suggestions: listOf(ai.suggestions, 'suggestion'),\n  ambiguities: listOf(ai.ambiguities, 'statement'),\n  open_questions: ai.open_questions.map(q => String(q)),\n  tasks\n} }];"
+      },
+      "id": "4df0e7eb-af1f-43a6-a07a-f77e15b02ede",
+      "name": "Validate AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1616,
+        368
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "tasks",
+        "returnAll": true,
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "meeting_id",
+              "condition": "eq",
+              "keyValue": "={{ $(\"Validate AI Output\").first().json.meeting_id }}"
+            }
+          ]
+        }
+      },
+      "id": "e1c01439-5f0a-4018-ba8c-822aaa0c1b8f",
+      "name": "Read Existing Tasks",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1840,
+        320
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Classifies every task: READY, INCOMPLETE (human review) or DUPLICATE (already stored).\nconst d = $('Validate AI Output').first().json;\nconst existing = $input.all().map(i => i.json).filter(r => r && r.dedupe_key);\nconst seen = new Set(existing.map(r => String(r.dedupe_key)));\nconst norm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; } return (h >>> 0).toString(16); };\nconst ready = [], incomplete = [], duplicate = [], details = [];\nd.tasks.forEach((t, i) => {\n  const rec = {\n    meeting_id: d.meeting_id, meeting_title: d.meeting_title, meeting_date: d.meeting_date, organizer_email: d.organizer_email,\n    task_title: t.task_title, description: t.description, owner: t.owner, owner_email: t.owner_email,\n    due_date: t.due_date, evidence: t.evidence, issues: t.issues\n  };\n  const checks = { evidence_verified: t.evidence_verified, owner_verified: t.owner_verified, deadline_supported: t.deadline_supported };\n  if (t.issues.length > 0) {\n    rec.review_id = 'RV-' + d.meeting_id.slice(0, 8) + '-' + (i + 1);\n    rec.issues_text = t.issues.join('; ');\n    incomplete.push(rec);\n    details.push({ title: t.task_title, classification: 'INCOMPLETE', issues: t.issues, checks });\n    return;\n  }\n  rec.dedupe_key = norm(d.meeting_title) + '|' + d.meeting_date + '|' + norm(t.task_title) + '|' + String(t.owner_email).toLowerCase();\n  if (seen.has(rec.dedupe_key)) { duplicate.push(rec); details.push({ title: t.task_title, classification: 'DUPLICATE', issues: [], checks }); }\n  else { seen.add(rec.dedupe_key); ready.push(rec); details.push({ title: t.task_title, classification: 'READY', issues: [], checks }); }\n});\nconst decisionRows = d.decisions.map(x => ({\n  meeting_id: d.meeting_id,\n  decision_key: d.meeting_id + ':' + hash(norm(x.decision)),\n  decision_text: x.decision,\n  evidence: x.evidence || '',\n  is_supported: x.supported ? 'true' : 'false'\n}));\nconst validation = {\n  ready: ready.length, incomplete: incomplete.length, duplicate: duplicate.length,\n  decisions_supported: d.decisions.filter(x => x.supported).length,\n  decisions_unsupported: d.decisions.filter(x => !x.supported).length,\n  tasks: details\n};\nreturn [{ json: { ...d, ready_tasks: ready, incomplete_tasks: incomplete, duplicate_tasks: duplicate,\n  decision_rows: decisionRows, decision_count: decisionRows.length,\n  ready_count: ready.length, incomplete_count: incomplete.length, duplicate_count: duplicate.length,\n  validation_details: JSON.stringify(validation) } }];"
+      },
+      "id": "ecdc8d6a-8e71-4e0e-9751-05cdb9d4c4cd",
+      "name": "Dedupe and Classify Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2368,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.decision_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eb8c31a0-ca52-4383-861d-a3ea768b1225",
+      "name": "Any Decisions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3056,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "decision_rows",
+        "options": {}
+      },
+      "id": "abd05a3a-653f-48ce-8ccb-dfea57b3dedc",
+      "name": "Split Decisions",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        3280,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "decisions",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "decision",
+              "fieldValue": "={{ $json.decision_text }}"
+            },
+            {
+              "fieldId": "evidence",
+              "fieldValue": "={{ $json.evidence }}"
+            }
+          ]
+        }
+      },
+      "id": "9fa29b92-c5bf-484d-9a3e-d88245d4b76f",
+      "name": "Save Decision",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3504,
+        -48
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.error && !String(($json.error && $json.error.message) || $json.error).toLowerCase().includes(\"duplicate\") }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8f5b6d2a-ca4a-4157-b873-f065c3d09721",
+      "name": "Decision Save Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3728,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d7",
+              "name": "meeting_key",
+              "type": "string",
+              "value": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "538534ab-5642-4f45-b9ab-bd4a7417b082",
+      "name": "Prepare Database Failure Record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3536,
+        1696
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "yH4ngOisJlBPn1QD"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "797f132e-b1b8-46f4-b723-d83287b86458",
+      "name": "Run Error Handler",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        5008,
+        1344
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "tableId": "processing_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "operation",
+              "fieldValue": "TASK_VALIDATION"
+            },
+            {
+              "fieldId": "log_level",
+              "fieldValue": "INFO"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "Task validation completed"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ JSON.parse($json.validation_details) }}"
+            }
+          ]
+        }
+      },
+      "id": "25c8f294-4bf4-44c4-bab5-72a599efab35",
+      "name": "Log Validation Results",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2256,
+        -32
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.incomplete_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c84d34a4-9373-46d9-94c8-a64a6bfbe62a",
+      "name": "Any Incomplete Tasks?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3120,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "incomplete_tasks",
+        "options": {}
+      },
+      "id": "e22a2651-a301-4916-a85d-0b4c9845312b",
+      "name": "Split Incomplete Tasks",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        3392,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "review_queue",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "task_title",
+              "fieldValue": "={{ $json.task_title || \"\" }}"
+            },
+            {
+              "fieldId": "description",
+              "fieldValue": "={{ $json.description || \"\" }}"
+            },
+            {
+              "fieldId": "proposed_owner",
+              "fieldValue": "={{ $json.owner || \"\" }}"
+            },
+            {
+              "fieldId": "proposed_due_date",
+              "fieldValue": "={{ $json.due_date || null }}"
+            },
+            {
+              "fieldId": "evidence",
+              "fieldValue": "={{ $json.evidence || \"\" }}"
+            },
+            {
+              "fieldId": "review_reason",
+              "fieldValue": "={{ $json.issues_text }}"
+            },
+            {
+              "fieldId": "review_status",
+              "fieldValue": "PENDING_REVIEW"
+            }
+          ]
+        }
+      },
+      "id": "51bda80c-4125-4aee-afb0-615b04f8dc53",
+      "name": "Add to Review Queue",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3616,
+        480
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item for all queue writes. A duplicate error on retry is expected and NOT a failure.\nconst rows = $input.all().map(i => i.json);\nconst msg = r => String((r.error && r.error.message) || r.error || '');\nconst failed = rows.filter(r => r.error && !msg(r).toLowerCase().includes('duplicate'));\nconst dup = rows.filter(r => r.error && msg(r).toLowerCase().includes('duplicate'));\nconst created = rows.filter(r => !r.error);\nreturn [{ json: { new_count: created.length, duplicate_count: dup.length, failed_count: failed.length,\n  failed_operation: 'SAVE_REVIEW_QUEUE', error_message: failed.map(msg).join(' | ') } }];"
+      },
+      "id": "6a1dd7d8-2c2e-448d-87f5-719b46a4732d",
+      "name": "Summarize Queue Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4224,
+        576
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.new_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "51d01586-d7fd-4de8-ba0b-79e714b8f969",
+      "name": "Any New Review Items?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4448,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $(\"Dedupe and Classify Tasks\").first().json.organizer_email }}",
+        "subject": "=Action needed: {{ $(\"Dedupe and Classify Tasks\").first().json.incomplete_count }} task(s) need review - {{ $(\"Dedupe and Classify Tasks\").first().json.meeting_title }}",
+        "message": "=<p>Hello,</p><p>MeetFlow AI found action items in <b>{{ $(\"Dedupe and Classify Tasks\").first().json.meeting_title }}</b> with missing or unclear information. They were NOT created as tasks and are waiting in the review queue:</p><ul>{{ $(\"Dedupe and Classify Tasks\").first().json.incomplete_tasks.map(t => \"<li><b>\" + t.review_id + \"</b>: \" + (t.task_title || \"(no title)\") + \" - <i>\" + t.issues_text + \"</i></li>\").join(\"\") }}</ul><p>Review, edit, approve or reject them in the dashboard: {{ $(\"Dedupe and Classify Tasks\").first().json.dashboard_url || \"(dashboard URL not configured)\" }}</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "6367c6ff-3390-4c73-946b-6fa0112db9f2",
+      "name": "Notify Organizer of Review Items",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3840,
+        480
+      ],
+      "executeOnce": true,
+      "webhookId": "d1927474-f4bb-495c-8057-61cecbeb3529",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.failed_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81e8dffe-a2e6-4ec1-98cf-31d770c3a9e3",
+      "name": "Review Queue Errors?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4448,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ready_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6a1440bc-1a5e-4751-8e5d-9f2865115c6e",
+      "name": "Any Ready Tasks?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2640,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "ready_tasks",
+        "options": {}
+      },
+      "id": "bb5454c6-2ecf-41b2-9c1b-398ff6d1fbaf",
+      "name": "Split Ready Tasks",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        3360,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "tasks",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "dedupe_key",
+              "fieldValue": "={{ $json.dedupe_key }}"
+            },
+            {
+              "fieldId": "task_title",
+              "fieldValue": "={{ $json.task_title }}"
+            },
+            {
+              "fieldId": "description",
+              "fieldValue": "={{ $json.description || \"\" }}"
+            },
+            {
+              "fieldId": "owner",
+              "fieldValue": "={{ $json.owner }}"
+            },
+            {
+              "fieldId": "owner_email",
+              "fieldValue": "={{ $json.owner_email }}"
+            },
+            {
+              "fieldId": "due_date",
+              "fieldValue": "={{ $json.due_date }}"
+            },
+            {
+              "fieldId": "evidence",
+              "fieldValue": "={{ $json.evidence }}"
+            },
+            {
+              "fieldId": "ambiguity_note",
+              "fieldValue": "={{ null }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "OPEN"
+            },
+            {
+              "fieldId": "classification",
+              "fieldValue": "AUTO_READY"
+            }
+          ]
+        }
+      },
+      "id": "de66bac5-1770-4465-aa4b-bca6c3fa428e",
+      "name": "Create Task",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3248,
+        1392
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "t1",
+              "name": "status",
+              "type": "string",
+              "value": "={{ $json.id ? \"CREATED\" : (String(($json.error && $json.error.message) || $json.error || \"\").toLowerCase().includes(\"duplicate\") ? \"DUPLICATE_SKIPPED\" : \"FAILED\") }}"
+            },
+            {
+              "id": "t2",
+              "name": "task_id",
+              "type": "string",
+              "value": "={{ $json.id || \"\" }}"
+            },
+            {
+              "id": "t3",
+              "name": "dedupe_key",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.dedupe_key }}"
+            },
+            {
+              "id": "t4",
+              "name": "meeting_id",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.meeting_id }}"
+            },
+            {
+              "id": "t5",
+              "name": "meeting_title",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.meeting_title }}"
+            },
+            {
+              "id": "t6",
+              "name": "meeting_date",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.meeting_date }}"
+            },
+            {
+              "id": "t7",
+              "name": "task_title",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.task_title }}"
+            },
+            {
+              "id": "t8",
+              "name": "owner",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.owner }}"
+            },
+            {
+              "id": "t9",
+              "name": "owner_email",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.owner_email }}"
+            },
+            {
+              "id": "t10",
+              "name": "due_date",
+              "type": "string",
+              "value": "={{ $(\"Split Ready Tasks\").item.json.due_date }}"
+            },
+            {
+              "id": "t11",
+              "name": "error",
+              "type": "string",
+              "value": "={{ $json.id ? \"\" : (typeof $json.error === \"string\" ? $json.error : (($json.error && $json.error.message) || \"Task creation failed\")) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5ca2235e-6292-4293-ad60-faf4f02f321c",
+      "name": "Check Task Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3472,
+        1392
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "processing_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "operation",
+              "fieldValue": "CREATE_TASK"
+            },
+            {
+              "fieldId": "log_level",
+              "fieldValue": "={{ $json.status === \"FAILED\" ? \"ERROR\" : \"INFO\" }}"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "={{ $json.status + \": \" + ($json.task_title || \"\") + ($json.error ? \" - \" + $json.error : \"\") }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ { task: $json.task_title, dedupe_key: $json.dedupe_key, task_id: $json.task_id || null, status: $json.status, error: $json.error || null } }}"
+            }
+          ]
+        }
+      },
+      "id": "72011369-6cd4-472c-8721-7b826d50be4b",
+      "name": "Log Task Attempt",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3696,
+        1200
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "CREATED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.owner_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1a7352f3-2b25-4b9f-b058-cbd51664c1a2",
+      "name": "Task Created And Owner Verified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3696,
+        1392
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.owner_email }}",
+        "subject": "=New task assigned: {{ $json.task_title }}",
+        "message": "=<p>Hi {{ $json.owner }},</p><p>You were assigned a task in <b>{{ $json.meeting_title }}</b> ({{ $json.meeting_date }}).</p><ul><li><b>Task:</b> {{ $json.task_title }}</li><li><b>Due:</b> {{ $json.due_date }}</li></ul>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "caffbb03-a19a-427d-ab0d-a474575f9199",
+      "name": "Notify Task Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        4176,
+        1072
+      ],
+      "webhookId": "de03ed15-c0c5-4421-b67d-675c07106f3f",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "tableId": "notification_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $(\"Check Task Result\").item.json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "task_id",
+              "fieldValue": "={{ $(\"Check Task Result\").item.json.task_id || null }}"
+            },
+            {
+              "fieldId": "recipient_email",
+              "fieldValue": "={{ $(\"Check Task Result\").item.json.owner_email }}"
+            },
+            {
+              "fieldId": "notification_type",
+              "fieldValue": "TASK_ASSIGNED"
+            },
+            {
+              "fieldId": "subject",
+              "fieldValue": "={{ \"New task assigned: \" + $(\"Check Task Result\").item.json.task_title }}"
+            },
+            {
+              "fieldId": "delivery_status",
+              "fieldValue": "={{ $json.id ? \"SENT\" : \"FAILED\" }}"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.id ? \"\" : (typeof $json.error === \"string\" ? $json.error : (($json.error && $json.error.message) || \"Gmail send failed\")) }}"
+            },
+            {
+              "fieldId": "sent_at",
+              "fieldValue": "={{ $json.id ? new Date().toISOString() : null }}"
+            }
+          ]
+        }
+      },
+      "id": "755c3895-ca98-4707-b29a-95725d9dcf6d",
+      "name": "Log Task Notification",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        4144,
+        1392
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gathers every task result into ONE item so the minutes are built only once.\nreturn [{ json: { results: $input.all().map(i => i.json) } }];"
+      },
+      "id": "b487e0f2-4739-4fd6-a23e-60553e547069",
+      "name": "Collect Task Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3904,
+        1232
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the HTML minutes (summary, decisions, action items, open questions) and the history record.\nconst d = $('Dedupe and Classify Tasks').first().json;\nconst inp = $input.first().json;\nconst results = Array.isArray(inp.results) ? inp.results : [];\nconst esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst created = results.filter(r => r.status === 'CREATED');\nconst dups = results.filter(r => r.status === 'DUPLICATE_SKIPPED');\nconst failed = results.filter(r => r.status !== 'CREATED' && r.status !== 'DUPLICATE_SKIPPED');\nconst td = 'style=\"padding:8px;border:1px solid #ddd;vertical-align:top;\"';\nconst th = 'style=\"padding:8px;border:1px solid #ddd;background:#f3f4f6;text-align:left;\"';\nconst h2 = 'style=\"color:#1f2937;border-bottom:2px solid #4f46e5;padding-bottom:4px;margin-top:24px;\"';\nconst row = (r, state) => '<tr><td ' + td + '>' + esc(r.task_title) + '</td><td ' + td + '>' + esc(r.owner || 'Unassigned') + '</td><td ' + td + '>' + esc(r.due_date || 'Not stated') + '</td><td ' + td + '>' + state + '</td></tr>';\nconst taskRows = [];\ncreated.forEach(r => taskRows.push(row(r, '<span style=\"color:#15803d;\">Created</span>')));\nfailed.forEach(r => taskRows.push(row(r, '<span style=\"color:#b91c1c;\">Creation FAILED</span> - ' + esc(r.error))));\ndups.concat(d.duplicate_tasks || []).forEach(r => taskRows.push(row(r, '<span style=\"color:#6b7280;\">Already exists (duplicate, skipped)</span>')));\n(d.incomplete_tasks || []).forEach(r => taskRows.push(row(r, '<span style=\"color:#92400e;\">Pending review</span> - ' + esc(r.issues_text))));\nconst actionHtml = taskRows.length ? '<table style=\"border-collapse:collapse;width:100%;font-size:14px;\"><tr><th ' + th + '>Task</th><th ' + th + '>Owner</th><th ' + th + '>Deadline</th><th ' + th + '>Status</th></tr>' + taskRows.join('') + '</table>' : '<p><i>No action items were identified.</i></p>';\nconst supported = (d.decisions || []).filter(x => x.supported);\nconst unsupported = (d.decisions || []).filter(x => !x.supported);\nconst decisionsHtml = supported.length ? '<ul>' + supported.map(x => '<li>' + esc(x.decision) + '</li>').join('') + '</ul>' : '<p><i>No verified decisions recorded.</i></p>';\nconst unverifiedHtml = unsupported.length ? '<h3>Unverified decisions (not confirmed by transcript evidence)</h3><ul>' + unsupported.map(x => '<li>' + esc(x.decision) + '</li>').join('') + '</ul>' : '';\nconst questions = d.open_questions || [];\nconst questionsHtml = questions.length ? '<ul>' + questions.map(q => '<li>' + esc(q) + '</li>').join('') + '</ul>' : '<p><i>No open questions.</i></p>';\nconst html = '<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:720px;margin:auto;color:#111827;\">'\n  + '<div style=\"background:#4f46e5;color:#fff;padding:16px 20px;border-radius:6px;\"><h1 style=\"margin:0;font-size:22px;\">Meeting Minutes</h1><p style=\"margin:4px 0 0;\">' + esc(d.meeting_title) + ' - ' + esc(d.meeting_date) + '</p></div>'\n  + '<h2 ' + h2 + '>Summary</h2><p>' + esc(d.summary) + '</p>'\n  + '<h2 ' + h2 + '>Decisions</h2>' + decisionsHtml + unverifiedHtml\n  + '<h2 ' + h2 + '>Action Items</h2>' + actionHtml\n  + '<h2 ' + h2 + '>Open Questions</h2>' + questionsHtml\n  + '<p style=\"color:#6b7280;font-size:12px;margin-top:24px;\">Generated by MeetFlow AI. Please reply to the organizer with any corrections.</p></div>';\nlet status = 'AWAITING_MINUTES_APPROVAL';\nif (failed.length > 0) status = 'COMPLETED_WITH_TASK_ERRORS';\nelse if ((d.incomplete_tasks || []).length > 0) status = 'AWAITING_REVIEW_AND_MINUTES_APPROVAL';\nconst recipients = d.attendees.slice();\nif (recipients.indexOf(d.organizer_email) === -1) recipients.push(d.organizer_email);\nreturn [{ json: {\n  meeting_id: d.meeting_id,\n  subject: 'Meeting Minutes: ' + d.meeting_title + ' (' + d.meeting_date + ')',\n  html,\n  recipients_csv: recipients.join(', '),\n  processed_at: new Date().toISOString(),\n  status,\n  summary: d.summary,\n  open_questions_text: questions.join(' | '),\n  tasks_created: created.length, tasks_failed: failed.length,\n  tasks_pending_review: (d.incomplete_tasks || []).length,\n  tasks_duplicate: dups.length + (d.duplicate_tasks || []).length,\n  error_message: failed.map(r => r.task_title + ': ' + r.error).join(' | ')\n} }];"
+      },
+      "id": "1770de6a-3261-4bdc-81dc-c65ab05548a5",
+      "name": "Build Meeting Minutes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4112,
+        2304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "meetings",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.meeting_id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "summary",
+              "fieldValue": "={{ $json.summary }}"
+            },
+            {
+              "fieldId": "updated_at",
+              "fieldValue": "={{ new Date().toISOString() }}"
+            }
+          ]
+        }
+      },
+      "id": "2e9efcb2-4c86-4985-a769-d1777033772d",
+      "name": "Save Meeting History",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        4560,
+        2304
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "tableId": "meeting_minutes",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "summary",
+              "fieldValue": "={{ $json.summary }}"
+            },
+            {
+              "fieldId": "decisions",
+              "fieldValue": "={{ $(\"Dedupe and Classify Tasks\").first().json.decisions }}"
+            },
+            {
+              "fieldId": "action_items",
+              "fieldValue": "={{ $(\"Dedupe and Classify Tasks\").first().json.tasks }}"
+            },
+            {
+              "fieldId": "open_questions",
+              "fieldValue": "={{ $(\"Dedupe and Classify Tasks\").first().json.open_questions }}"
+            },
+            {
+              "fieldId": "minutes_content",
+              "fieldValue": "={{ $json.html }}"
+            },
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "PENDING_APPROVAL"
+            }
+          ]
+        }
+      },
+      "id": "a20e786f-8414-465b-b6b6-cd567183f25b",
+      "name": "Save Meeting Minutes",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3776,
+        2032
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "946c6c2d-f0bd-4fe8-81b7-f9899bf99b8c",
+      "name": "Minutes Saved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4000,
+        2032
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $(\"Dedupe and Classify Tasks\").first().json.organizer_email }}",
+        "subject": "=Approve meeting minutes: {{ $(\"Dedupe and Classify Tasks\").first().json.meeting_title }}",
+        "message": "=<p>Hello,</p><p>The minutes below are a <b>draft</b>. They have NOT been sent to attendees. Review them and approve in the dashboard ({{ $(\"Dedupe and Classify Tasks\").first().json.dashboard_url || \"dashboard URL not configured\" }}) to distribute them. Meeting ID: {{ $(\"Build Meeting Minutes\").first().json.meeting_id }}</p><hr>{{ $(\"Build Meeting Minutes\").first().json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "068de040-7df9-4604-952d-d63f9ec9ee2c",
+      "name": "Notify Organizer for Minutes Approval",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        4224,
+        1936
+      ],
+      "executeOnce": true,
+      "webhookId": "65c9d04e-6f46-4726-aa13-d8dea12f269c",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "tableId": "notification_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $(\"Build Meeting Minutes\").first().json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "recipient_email",
+              "fieldValue": "={{ $(\"Dedupe and Classify Tasks\").first().json.organizer_email }}"
+            },
+            {
+              "fieldId": "notification_type",
+              "fieldValue": "MINUTES_APPROVAL_REQUEST"
+            },
+            {
+              "fieldId": "subject",
+              "fieldValue": "={{ \"Approve meeting minutes: \" + $(\"Dedupe and Classify Tasks\").first().json.meeting_title }}"
+            },
+            {
+              "fieldId": "delivery_status",
+              "fieldValue": "={{ $json.id ? \"SENT\" : \"FAILED\" }}"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.id ? \"\" : (typeof $json.error === \"string\" ? $json.error : (($json.error && $json.error.message) || \"Gmail send failed\")) }}"
+            },
+            {
+              "fieldId": "sent_at",
+              "fieldValue": "={{ $json.id ? new Date().toISOString() : null }}"
+            }
+          ]
+        }
+      },
+      "id": "ef02a340-e451-4d30-8b29-fb72cd4e9c8e",
+      "name": "Log Approval Request",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        4448,
+        1936
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ String(($json.error && $json.error.message) || $json.error).toLowerCase().includes(\"duplicate\") }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5f23cbe3-c0d0-4d7b-ac32-8a4130dd86a4",
+      "name": "Minutes Already Exist (retry)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4224,
+        2128
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f7",
+              "name": "meeting_key",
+              "type": "string",
+              "value": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "52b3c21f-9822-45e5-957b-3ae038f4f138",
+      "name": "Prepare AI Failure Record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1968,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "processing_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $json.meeting_key }}"
+            },
+            {
+              "fieldId": "operation",
+              "fieldValue": "INPUT_VALIDATION"
+            },
+            {
+              "fieldId": "log_level",
+              "fieldValue": "WARN"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "={{ $json.issues.join(\"; \") }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ { meeting_title: $json.meeting_title, meeting_date: $json.meeting_date, organizer_email: $json.organizer_email, source: $json.intake_source } }}"
+            }
+          ]
+        }
+      },
+      "id": "dfba494d-dbf0-48e2-a7c8-616710fee16b",
+      "name": "Log Rejected Input",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        656
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Transcript intake & configuration\nTwo entry points: the n8n form and a POST webhook for the React app. \"Normalize Intake\" maps both to one shape, \"Workflow Config\" holds your placeholders (team mapping, dashboard URL) and \"Validate Input\" rejects empty or invalid transcripts, bad emails and dates, cleans the transcript text and builds idempotent ids. Rejected input is logged in Supabase (processing_logs).",
+        "height": 360,
+        "width": 1300,
+        "color": 4
+      },
+      "id": "da186a16-c44a-4cad-b561-840e3c62b155",
+      "name": "Section 1 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -256,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. AI processing\nMeeting row is saved first (status PROCESSING; a retry reuses the same id). Gemini + Basic LLM Chain + Structured Output Parser extract summary, decisions, suggestions, action items (owner, due date, evidence), ambiguities and open questions. Temperature 0; strict rules: never invent, null when unknown.",
+        "height": 420,
+        "width": 800,
+        "color": 5
+      },
+      "id": "c5471b40-93f1-4cfe-846a-848b85a02e66",
+      "name": "Section 2 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        832,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Validation & hallucination guard\nChecks JSON structure, that every evidence quote exists in the transcript, owner is a confirmed team member, deadline is explicitly supported, decisions are supported, and reads existing tasks to detect duplicates. Tasks become READY / INCOMPLETE / DUPLICATE; decisions and the validation results are stored in Supabase.",
+        "height": 520,
+        "width": 1500,
+        "color": 6
+      },
+      "id": "7bde7bda-5802-4d97-83c0-0d7163eae536",
+      "name": "Section 3 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1552,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Human review\nIncomplete tasks go to the review_queue table with the reason, and the organizer is emailed. They are never created automatically. Decisions come back from the React dashboard through the separate \"MeetFlow AI - Review Queue\" workflow (webhook).",
+        "height": 300,
+        "width": 1500,
+        "color": 3
+      },
+      "id": "5d25781f-65f6-4a46-82ac-2777e29518b0",
+      "name": "Section 4 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3024,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Task creation (Supabase)\nOnly READY tasks are inserted into the tasks table (unique dedupe_key). Success is only reported when Supabase returns the row. Every attempt is logged. Owners are emailed only when their email is verified in the team mapping.",
+        "height": 560,
+        "width": 1800,
+        "color": 7
+      },
+      "id": "4ffab5ed-852c-4477-9dbb-723961d52ff3",
+      "name": "Section 5 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2320,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 6. Minutes & history\nBuilds HTML minutes, saves them as PENDING_APPROVAL and emails the organizer a draft. Attendees get nothing until the organizer approves via \"MeetFlow AI - Minutes Approval\". Meeting history is updated in the meetings table.",
+        "height": 420,
+        "width": 1600,
+        "color": 2
+      },
+      "id": "23e2f09c-2174-42d3-992c-e34960c7018f",
+      "name": "Section 6 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3024,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 7. Error handling\nGemini failures, invalid AI JSON, Supabase failures and missing credentials land here. The shared \"MeetFlow AI - Error Handler\" logs the failure, marks the meeting FAILED and emails the organizer. Nothing is reported as successful.",
+        "height": 280,
+        "width": 900
+      },
+      "id": "f3a67867-e6d4-4893-9689-1354a4f3b6fc",
+      "name": "Section 7 note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "notification_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $(\"Dedupe and Classify Tasks\").first().json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "recipient_email",
+              "fieldValue": "={{ $(\"Dedupe and Classify Tasks\").first().json.organizer_email }}"
+            },
+            {
+              "fieldId": "notification_type",
+              "fieldValue": "REVIEW_ITEMS_ALERT"
+            },
+            {
+              "fieldId": "subject",
+              "fieldValue": "={{ \"Action needed: \" + $(\"Dedupe and Classify Tasks\").first().json.incomplete_count + \" task(s) need review - \" + $(\"Dedupe and Classify Tasks\").first().json.meeting_title }}"
+            },
+            {
+              "fieldId": "delivery_status",
+              "fieldValue": "={{ $json.id ? \"SENT\" : \"FAILED\" }}"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.id ? \"\" : (typeof $json.error === \"string\" ? $json.error : (($json.error && $json.error.message) || \"Gmail send failed\")) }}"
+            },
+            {
+              "fieldId": "sent_at",
+              "fieldValue": "={{ $json.id ? new Date().toISOString() : null }}"
+            }
+          ]
+        }
+      },
+      "id": "58261b80-23ef-479c-acd8-f9292386fc82",
+      "name": "Log Review Notification",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3568,
+        240
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "tableId": "processing_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Validate Input\").first().json.meeting_key }}"
+            },
+            {
+              "fieldId": "operation",
+              "fieldValue": "MEETING_SUMMARY"
+            },
+            {
+              "fieldId": "log_level",
+              "fieldValue": "={{ $json.tasks_failed > 0 ? \"WARN\" : \"INFO\" }}"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "={{ \"Status: \" + $json.status }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ { tasks_created: $json.tasks_created, tasks_failed: $json.tasks_failed, tasks_pending_review: $json.tasks_pending_review, tasks_duplicate: $json.tasks_duplicate, open_questions: $json.open_questions_text, error_message: $json.error_message, processed_at: $json.processed_at } }}"
+            }
+          ]
+        }
+      },
+      "id": "759139a6-60c6-4368-97f2-d1033b951a9d",
+      "name": "Log Meeting Summary",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        4064,
+        1120
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Meeting Intake Form": {
+      "main": [
+        [
+          {
+            "node": "Normalize Intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Intake": {
+      "main": [
+        [
+          {
+            "node": "Workflow Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meeting Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Config": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Is Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Save Meeting Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Rejected Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Meeting Record": {
+      "main": [
+        [
+          {
+            "node": "Meeting Saved Or Already Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meeting Saved Or Already Exists?": {
+      "main": [
+        [
+          {
+            "node": "Meeting Analyzer (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Database Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meeting Analyzer (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Validate AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare AI Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Meeting Analyzer (Gemini)",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Structured Output Parser",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Meeting Analyzer (Gemini)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate AI Output": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare AI Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing Tasks": {
+      "main": [
+        [
+          {
+            "node": "Dedupe and Classify Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Database Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe and Classify Tasks": {
+      "main": [
+        [
+          {
+            "node": "Any Decisions?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Validation Results",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Any Incomplete Tasks?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Any Ready Tasks?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Decisions?": {
+      "main": [
+        [
+          {
+            "node": "Split Decisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Decisions": {
+      "main": [
+        [
+          {
+            "node": "Save Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Decision": {
+      "main": [
+        [
+          {
+            "node": "Decision Save Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision Save Failed?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Database Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Database Failure Record": {
+      "main": [
+        [
+          {
+            "node": "Run Error Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Incomplete Tasks?": {
+      "main": [
+        [
+          {
+            "node": "Split Incomplete Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Incomplete Tasks": {
+      "main": [
+        [
+          {
+            "node": "Add to Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Review Queue": {
+      "main": [
+        [
+          {
+            "node": "Summarize Queue Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Queue Results": {
+      "main": [
+        [
+          {
+            "node": "Any New Review Items?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Review Queue Errors?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any New Review Items?": {
+      "main": [
+        [
+          {
+            "node": "Notify Organizer of Review Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Queue Errors?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Database Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Ready Tasks?": {
+      "main": [
+        [
+          {
+            "node": "Split Ready Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Meeting Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Ready Tasks": {
+      "main": [
+        [
+          {
+            "node": "Create Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Task": {
+      "main": [
+        [
+          {
+            "node": "Check Task Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Task Result": {
+      "main": [
+        [
+          {
+            "node": "Log Task Attempt",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Task Created And Owner Verified?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Collect Task Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Task Created And Owner Verified?": {
+      "main": [
+        [
+          {
+            "node": "Notify Task Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Task Owner": {
+      "main": [
+        [
+          {
+            "node": "Log Task Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Task Results": {
+      "main": [
+        [
+          {
+            "node": "Build Meeting Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Meeting Minutes": {
+      "main": [
+        [
+          {
+            "node": "Save Meeting History",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Meeting Minutes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Meeting Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Meeting Minutes": {
+      "main": [
+        [
+          {
+            "node": "Minutes Saved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minutes Saved?": {
+      "main": [
+        [
+          {
+            "node": "Notify Organizer for Minutes Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Minutes Already Exist (retry)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Organizer for Minutes Approval": {
+      "main": [
+        [
+          {
+            "node": "Log Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minutes Already Exist (retry)?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare Database Failure Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare AI Failure Record": {
+      "main": [
+        [
+          {
+            "node": "Run Error Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Organizer of Review Items": {
+      "main": [
+        [
+          {
+            "node": "Log Review Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  }
+}

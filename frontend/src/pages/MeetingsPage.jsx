@@ -152,7 +152,7 @@ export default function MeetingsPage({
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge status={m.status} />
                     <span className="text-xs font-medium text-slate-500">
-                      {m.attendees.length} attendees
+                      {m.attendees.length} {m.attendees.length === 1 ? 'attendee' : 'attendees'}
                     </span>
                   </div>
                 </button>

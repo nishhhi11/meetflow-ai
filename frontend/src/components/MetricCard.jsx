@@ -9,7 +9,9 @@ export default function MetricCard({ title, value, subtitle, icon, tone = 'blue'
     >
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{title}</p>
+          <p className="min-h-8 text-xs font-semibold uppercase leading-4 tracking-wider text-slate-500">
+            {title}
+          </p>
           <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">{value}</p>
           {subtitle && <p className="mt-1.5 text-xs font-medium text-blue-700/80">{subtitle}</p>}
         </div>

@@ -1,20 +1,28 @@
 {
-  "name": "MeetFlow AI - Review Queue",
+  "name": "MeetFlow AI - Review Queue (Supabase)",
   "nodes": [
     {
+      "id": "4d262fd6-4563-489b-89f3-d02eb1ff736c",
+      "name": "Review Queue Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "position": [
+        0,
+        0
+      ],
       "parameters": {
         "formTitle": "MeetFlow AI - Review Incomplete Task",
         "formDescription": "Approve (with confirmed owner & due date) or reject a task from the review queue.",
         "formFields": {
           "values": [
             {
-              "fieldLabel": "Review ID (e.g. RV-12345678-1)",
+              "fieldLabel": "Review Queue Row ID (UUID)",
               "fieldName": "review_id",
               "requiredField": true
             },
             {
               "fieldLabel": "Decision (APPROVE or REJECT)",
-              "fieldType": "dropdown",
+              "fieldName": "decision",
               "fieldOptions": {
                 "values": [
                   {
@@ -25,7 +33,7 @@
                   }
                 ]
               },
-              "fieldName": "decision",
+              "fieldType": "dropdown",
               "requiredField": true
             },
             {
@@ -35,14 +43,14 @@
             },
             {
               "fieldLabel": "Confirmed Owner Email (required if APPROVE)",
-              "fieldType": "email",
               "fieldName": "owner_email",
+              "fieldType": "email",
               "requiredField": false
             },
             {
               "fieldLabel": "Confirmed Due Date (YYYY-MM-DD, required if APPROVE)",
-              "fieldType": "date",
               "fieldName": "due_date",
+              "fieldType": "date",
               "requiredField": false
             },
             {
@@ -53,7 +61,7 @@
           ]
         },
         "options": {
-          "path": "meetflow-review-queue",
+          "path": "meetflow-review-queue-supabase",
           "respondWithOptions": {
             "values": {
               "formSubmittedText": "Review decision recorded."
@@ -61,117 +69,104 @@
           }
         }
       },
-      "id": "rq-form-001",
-      "name": "Review Queue Form",
-      "type": "n8n-nodes-base.formTrigger",
-      "typeVersion": 2.7,
-      "position": [
-        0,
-        200
-      ],
-      "webhookId": "a1b2c3d4-1111-4000-8000-000000000001"
+      "webhookId": "3cb994e8-4a65-4109-b5cf-7d91e8ca87ab"
     },
     {
+      "id": "c2114c5d-ba88-4ae8-bca8-c663ae8d7f7b",
+      "name": "Normalize Review Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
       "parameters": {
-        "httpMethod": "POST",
-        "path": "meetflow-review-queue-api",
-        "options": {
-          "allowedOrigins": "*"
-        }
-      },
-      "id": "rq-hook-002",
+        "jsCode": "const j = $input.first().json;\nconst b = (j.body && typeof j.body === 'object') ? j.body : j;\nconst clean = v => String(v == null ? '' : v).trim();\nreturn [{ json: {\n  review_id: clean(b.id || b.review_id),\n  decision: clean(b.decision).toUpperCase(),\n  owner_name: clean(b.owner_name),\n  owner_email: clean(b.owner_email).toLowerCase(),\n  due_date: clean(b.due_date),\n  task_title: clean(b.task_title)\n} }];"
+      }
+    },
+    {
+      "id": "a712499a-707f-4762-88e1-839ff4c616ad",
       "name": "Review Queue Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.2,
       "position": [
         0,
-        380
+        192
       ],
-      "webhookId": "a1b2c3d4-2222-4000-8000-000000000002"
-    },
-    {
       "parameters": {
-        "jsCode": "const j = $input.first().json;\nconst b = (j.body && typeof j.body === 'object') ? j.body : j;\nconst clean = v => String(v == null ? '' : v).trim();\nreturn [{ json: {\n  review_id: clean(b.review_id),\n  decision: clean(b.decision).toUpperCase(),\n  owner_name: clean(b.owner_name),\n  owner_email: clean(b.owner_email).toLowerCase(),\n  due_date: clean(b.due_date),\n  task_title: clean(b.task_title)\n} }];"
-      },
-      "id": "rq-norm-003",
-      "name": "Normalize Review Input",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        240,
-        290
-      ]
-    },
-    {
-      "parameters": {
-        "authentication": "oAuth2",
-        "operation": "getAll",
-        "tableId": "review_queue",
-        "returnAll": false,
-        "limit": 1,
-        "matchType": "allFilters",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "review_id",
-              "condition": "eq",
-              "keyValue": "={{ $json.review_id }}"
-            }
-          ]
+        "httpMethod": "POST",
+        "path": "meetflow-review-queue-supabase-api",
+        "options": {
+          "allowedOrigins": "*"
         }
       },
-      "id": "rq-fetch-004",
+      "webhookId": "68a8b075-c417-47f8-9707-6da3c33afce1"
+    },
+    {
+      "id": "ba39bc58-3579-4e30-b421-f6c8f4be4e56",
       "name": "Fetch Review Item",
       "type": "n8n-nodes-base.supabase",
       "typeVersion": 1,
       "position": [
-        480,
-        290
+        448,
+        96
       ],
-      "credentials": {
-        "supabaseOAuth2Api": {
-          "id": "GfgywbFmdcXlpatX",
-          "name": "Supabase account"
-        }
-      }
-    },
-    {
       "parameters": {
-        "authentication": "oAuth2",
-        "operation": "getAll",
-        "tableId": "meetings",
-        "returnAll": false,
-        "limit": 1,
-        "matchType": "allFilters",
+        "authentication": "secretKey",
         "filters": {
           "conditions": [
             {
-              "keyName": "id",
               "condition": "eq",
-              "keyValue": "={{ $json.meeting_id }}"
+              "keyName": "id",
+              "keyValue": "={{ $json.review_id }}"
             }
           ]
-        }
-      },
-      "id": "rq-meeting-005",
+        },
+        "limit": 1,
+        "matchType": "allFilters",
+        "operation": "getAll",
+        "returnAll": false,
+        "tableId": "review_queue"
+      }
+    },
+    {
+      "id": "0e57a37e-f46b-4fe8-8cef-3f825a96966c",
       "name": "Fetch Meeting Info",
       "type": "n8n-nodes-base.supabase",
       "typeVersion": 1,
       "position": [
-        700,
-        290
+        672,
+        96
       ],
-      "credentials": {
-        "supabaseOAuth2Api": {
-          "id": "GfgywbFmdcXlpatX",
-          "name": "Supabase account"
-        }
+      "parameters": {
+        "authentication": "secretKey",
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $json.meeting_id }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "matchType": "allFilters",
+        "operation": "getAll",
+        "returnAll": false,
+        "tableId": "meetings"
       }
     },
     {
+      "id": "ca6fbb18-4193-47d2-8c4b-fc6229fa1e35",
+      "name": "Is Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        96
+      ],
       "parameters": {
         "conditions": {
-          "combinator": "and",
           "options": {
             "caseSensitive": true,
             "leftValue": "",
@@ -187,36 +182,35 @@
                 "operation": "equals"
               }
             }
-          ]
-        },
-        "options": {}
-      },
-      "id": "rq-if-006",
-      "name": "Is Approved?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.4,
-      "position": [
-        920,
-        290
-      ]
+          ],
+          "combinator": "and"
+        }
+      }
     },
     {
-      "parameters": {
-        "jsCode": "const inp = $('Normalize Review Input').first().json;\nconst item = $('Fetch Review Item').first().json;\nconst mtg = $('Fetch Meeting Info').first().json;\nif (!item || !item.review_id) throw new Error('Review item not found: ' + inp.review_id);\nconst title = inp.task_title || item.task_title;\nconst ownerName = inp.owner_name || item.owner_name;\nconst ownerEmail = inp.owner_email;\nconst dueDate = inp.due_date || item.due_date;\nif (!title || !ownerName || !ownerEmail || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dueDate)) {\n  throw new Error('APPROVE requires task_title, owner_name, owner_email, and due_date (YYYY-MM-DD)');\n}\nconst norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst dedupeKey = norm(mtg.title || item.meeting_id) + '|' + mtg.meeting_date + '|' + norm(title) + '|' + ownerEmail.toLowerCase();\nreturn [{ json: {\n  review_id: item.review_id,\n  meeting_id: item.meeting_id,\n  meeting_title: mtg.title || 'Meeting',\n  meeting_date: mtg.meeting_date,\n  dedupe_key: dedupeKey,\n  task_title: title,\n  description: item.description || '',\n  owner_name: ownerName,\n  owner_email: ownerEmail,\n  due_date: dueDate,\n  evidence: item.evidence || ''\n} }];"
-      },
-      "id": "rq-prep-007",
+      "id": "b275768f-63ba-44e6-beb6-993e13370755",
       "name": "Prepare Approved Task",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1160,
-        180
-      ]
+        1120,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const inp = $('Normalize Review Input').first().json;\nconst item = $('Fetch Review Item').first().json;\nconst mtg = $('Fetch Meeting Info').first().json;\nif (!item || !item.id) throw new Error('Review item not found: ' + inp.review_id);\nconst title = inp.task_title || item.task_title;\nconst ownerName = inp.owner_name || item.proposed_owner;\nconst ownerEmail = inp.owner_email;\nconst dueDate = inp.due_date || item.proposed_due_date;\nif (!title || !ownerName || !ownerEmail || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dueDate)) {\n  throw new Error('APPROVE requires task_title, owner_name, owner_email, and due_date (YYYY-MM-DD)');\n}\nconst norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst mtgTitle = mtg.meeting_title || 'Meeting';\nconst dedupeKey = norm(mtgTitle) + '|' + mtg.meeting_date + '|' + norm(title) + '|' + ownerEmail.toLowerCase();\nreturn [{ json: {\n  review_id: item.id,\n  meeting_id: item.meeting_id,\n  meeting_key: mtg.meeting_key || item.meeting_key || '',\n  meeting_title: mtgTitle,\n  meeting_date: mtg.meeting_date,\n  dedupe_key: dedupeKey,\n  task_title: title,\n  description: item.description || '',\n  owner_name: ownerName,\n  owner_email: ownerEmail,\n  due_date: dueDate,\n  evidence: item.evidence || '',\n  ambiguity_note: item.review_reason || ''\n} }];"
+      }
     },
     {
+      "id": "6c44f67e-c56e-47d5-a283-f30ff3cf192c",
+      "name": "Create Approved Task",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        0
+      ],
       "parameters": {
-        "authentication": "oAuth2",
-        "tableId": "tasks",
+        "authentication": "secretKey",
         "fieldsUi": {
           "fieldValues": [
             {
@@ -224,11 +218,15 @@
               "fieldValue": "={{ $json.meeting_id }}"
             },
             {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $json.meeting_key }}"
+            },
+            {
               "fieldId": "dedupe_key",
               "fieldValue": "={{ $json.dedupe_key }}"
             },
             {
-              "fieldId": "title",
+              "fieldId": "task_title",
               "fieldValue": "={{ $json.task_title }}"
             },
             {
@@ -236,7 +234,7 @@
               "fieldValue": "={{ $json.description }}"
             },
             {
-              "fieldId": "owner_name",
+              "fieldId": "owner",
               "fieldValue": "={{ $json.owner_name }}"
             },
             {
@@ -252,63 +250,50 @@
               "fieldValue": "={{ $json.evidence }}"
             },
             {
-              "fieldId": "meeting_date",
-              "fieldValue": "={{ $json.meeting_date }}"
+              "fieldId": "ambiguity_note",
+              "fieldValue": "={{ $json.ambiguity_note }}"
             },
             {
               "fieldId": "status",
               "fieldValue": "OPEN"
             },
             {
-              "fieldId": "source",
+              "fieldId": "classification",
               "fieldValue": "HUMAN_REVIEWED"
             }
           ]
-        }
-      },
-      "id": "rq-create-008",
-      "name": "Create Approved Task",
-      "type": "n8n-nodes-base.supabase",
-      "typeVersion": 1,
-      "position": [
-        1400,
-        180
-      ],
-      "credentials": {
-        "supabaseOAuth2Api": {
-          "id": "GfgywbFmdcXlpatX",
-          "name": "Supabase account"
-        }
+        },
+        "tableId": "tasks"
       },
       "onError": "continueRegularOutput"
     },
     {
+      "id": "33ffe7f5-2885-4174-893c-9d649cfc187b",
+      "name": "Update Review Queue (Approved)",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        0
+      ],
       "parameters": {
-        "authentication": "oAuth2",
-        "operation": "update",
-        "tableId": "review_queue",
-        "matchType": "allFilters",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "review_id",
-              "condition": "eq",
-              "keyValue": "={{ $(\"Prepare Approved Task\").first().json.review_id }}"
-            }
-          ]
-        },
+        "authentication": "secretKey",
         "fieldsUi": {
           "fieldValues": [
             {
-              "fieldId": "status",
+              "fieldId": "review_status",
               "fieldValue": "APPROVED"
             },
             {
-              "fieldId": "owner_name",
+              "fieldId": "final_owner",
               "fieldValue": "={{ $(\"Prepare Approved Task\").first().json.owner_name }}"
             },
             {
-              "fieldId": "due_date",
+              "fieldId": "final_owner_email",
+              "fieldValue": "={{ $(\"Prepare Approved Task\").first().json.owner_email }}"
+            },
+            {
+              "fieldId": "final_due_date",
               "fieldValue": "={{ $(\"Prepare Approved Task\").first().json.due_date }}"
             },
             {
@@ -316,24 +301,30 @@
               "fieldValue": "={{ new Date().toISOString() }}"
             }
           ]
-        }
-      },
-      "id": "rq-upd-ok-009",
-      "name": "Update Review Queue (Approved)",
-      "type": "n8n-nodes-base.supabase",
-      "typeVersion": 1,
-      "position": [
-        1640,
-        180
-      ],
-      "credentials": {
-        "supabaseOAuth2Api": {
-          "id": "GfgywbFmdcXlpatX",
-          "name": "Supabase account"
-        }
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $(\"Prepare Approved Task\").first().json.review_id }}"
+            }
+          ]
+        },
+        "matchType": "allFilters",
+        "operation": "update",
+        "tableId": "review_queue"
       }
     },
     {
+      "id": "b5cd87d1-de3b-41d5-8b2e-09db7c97ed28",
+      "name": "Notify Assigned Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        0
+      ],
       "parameters": {
         "sendTo": "={{ $(\"Prepare Approved Task\").first().json.owner_email }}",
         "subject": "=New task assigned: {{ $(\"Prepare Approved Task\").first().json.task_title }}",
@@ -342,41 +333,24 @@
           "appendAttribution": false
         }
       },
-      "id": "rq-gmail-010",
-      "name": "Notify Assigned Owner",
-      "type": "n8n-nodes-base.gmail",
-      "typeVersion": 2.2,
-      "position": [
-        1880,
-        180
-      ],
-      "credentials": {
-        "gmailOAuth2": {
-          "id": "FWj3A5Hq5CnhfHvY",
-          "name": "Gmail account"
-        }
-      },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "webhookId": "61d0fc95-b1fd-4a16-bc81-674e8ad8a7a0"
     },
     {
+      "id": "6769f657-ea21-4366-95b7-d22655c79a10",
+      "name": "Update Review Queue (Rejected)",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        192
+      ],
       "parameters": {
-        "authentication": "oAuth2",
-        "operation": "update",
-        "tableId": "review_queue",
-        "matchType": "allFilters",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "review_id",
-              "condition": "eq",
-              "keyValue": "={{ $(\"Normalize Review Input\").first().json.review_id }}"
-            }
-          ]
-        },
+        "authentication": "secretKey",
         "fieldsUi": {
           "fieldValues": [
             {
-              "fieldId": "status",
+              "fieldId": "review_status",
               "fieldValue": "REJECTED"
             },
             {
@@ -384,20 +358,50 @@
               "fieldValue": "={{ new Date().toISOString() }}"
             }
           ]
-        }
-      },
-      "id": "rq-upd-rej-011",
-      "name": "Update Review Queue (Rejected)",
-      "type": "n8n-nodes-base.supabase",
-      "typeVersion": 1,
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $(\"Normalize Review Input\").first().json.review_id }}"
+            }
+          ]
+        },
+        "matchType": "allFilters",
+        "operation": "update",
+        "tableId": "review_queue"
+      }
+    },
+    {
+      "id": "29381c13-bda6-41dc-bc90-491933eebedc",
+      "name": "Task Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
       "position": [
-        1160,
-        400
+        1520,
+        180
       ],
-      "credentials": {
-        "supabaseOAuth2Api": {
-          "id": "GfgywbFmdcXlpatX",
-          "name": "Supabase account"
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.id && !$json.error }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": true
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
         }
       }
     }
@@ -414,22 +418,22 @@
         ]
       ]
     },
-    "Review Queue Webhook": {
+    "Normalize Review Input": {
       "main": [
         [
           {
-            "node": "Normalize Review Input",
+            "node": "Fetch Review Item",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Normalize Review Input": {
+    "Review Queue Webhook": {
       "main": [
         [
           {
-            "node": "Fetch Review Item",
+            "node": "Normalize Review Input",
             "type": "main",
             "index": 0
           }
@@ -491,7 +495,7 @@
       "main": [
         [
           {
-            "node": "Update Review Queue (Approved)",
+            "node": "Task Created?",
             "type": "main",
             "index": 0
           }
@@ -508,10 +512,21 @@
           }
         ]
       ]
+    },
+    "Task Created?": {
+      "main": [
+        [
+          {
+            "node": "Update Review Queue (Approved)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
-  "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "availableInMCP": true
   }
 }

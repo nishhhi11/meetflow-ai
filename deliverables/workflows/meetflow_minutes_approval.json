@@ -1,0 +1,546 @@
+{
+  "name": "MeetFlow AI - Minutes Approval",
+  "nodes": [
+    {
+      "id": "5217482a-7a75-4a6a-a200-c24de56184e1",
+      "name": "Minutes Approval Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "formTitle": "MeetFlow AI - Approve Meeting Minutes",
+        "formDescription": "Approve or reject draft meeting minutes. Approved minutes are emailed to all attendees.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Meeting ID (UUID from approval email)",
+              "fieldName": "meeting_id",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Decision (APPROVE or REJECT)",
+              "fieldType": "dropdown",
+              "fieldName": "decision",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "APPROVE"
+                  },
+                  {
+                    "option": "REJECT"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "path": "meetflow-minutes-approval",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Minutes approval decision recorded."
+            }
+          }
+        }
+      },
+      "webhookId": "7ceb40c5-fec8-4f3e-8682-38e0ac7ea662"
+    },
+    {
+      "id": "d2efbf59-9ce1-4b6f-8009-0cc8ad4c9f5e",
+      "name": "Normalize Approval Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst b = (j.body && typeof j.body === 'object') ? j.body : j;\nconst clean = v => String(v == null ? '' : v).trim();\nreturn [{ json: { meeting_id: clean(b.meeting_id), decision: clean(b.decision).toUpperCase() } }];"
+      }
+    },
+    {
+      "id": "c464ddc8-f181-46be-84ad-73ed879e9922",
+      "name": "Minutes Approval Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meetflow-minutes-approval-api",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "219b1009-8468-4380-9886-a9b337208706"
+    },
+    {
+      "id": "88362808-5e70-4e8f-b74e-d66973028e54",
+      "name": "Fetch Draft Minutes",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "meeting_id",
+              "keyValue": "={{ $json.meeting_id }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "matchType": "allFilters",
+        "operation": "getAll",
+        "returnAll": false,
+        "tableId": "meeting_minutes"
+      }
+    },
+    {
+      "id": "38d387d9-df5f-43ae-9a93-2b21d801f6b0",
+      "name": "Is Minutes Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Normalize Approval Input\").first().json.decision }}",
+              "rightValue": "APPROVE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "694ea34c-e266-4fa5-9a5b-d0657d89d301",
+      "name": "Mark Minutes Approved",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "APPROVED"
+            },
+            {
+              "fieldId": "approved_at",
+              "fieldValue": "={{ new Date().toISOString() }}"
+            }
+          ]
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "meeting_id",
+              "keyValue": "={{ $(\"Fetch Draft Minutes\").first().json.meeting_id }}"
+            }
+          ]
+        },
+        "matchType": "allFilters",
+        "operation": "update",
+        "tableId": "meeting_minutes"
+      }
+    },
+    {
+      "id": "d9fadc4f-16db-430a-81b9-40d10418dab4",
+      "name": "Mark Meeting Completed",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "COMPLETED"
+            },
+            {
+              "fieldId": "updated_at",
+              "fieldValue": "={{ new Date().toISOString() }}"
+            }
+          ]
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $(\"Fetch Draft Minutes\").first().json.meeting_id }}"
+            }
+          ]
+        },
+        "matchType": "allFilters",
+        "operation": "update",
+        "tableId": "meetings"
+      }
+    },
+    {
+      "id": "7ba2513c-5149-41b8-8557-d65ce6112f12",
+      "name": "Send Minutes to Attendees",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "message": "={{ $(\"Fetch Draft Minutes\").first().json.minutes_content }}",
+        "options": {
+          "appendAttribution": false
+        },
+        "sendTo": "={{ (() => { const m = $(\"Fetch Meeting Record\").first().json; const att = Array.isArray(m.attendees) ? m.attendees.slice() : []; if (m.organizer_email && att.indexOf(m.organizer_email) === -1) att.push(m.organizer_email); return att.join(\", \"); })() }}",
+        "subject": "={{ \"Meeting Minutes: \" + $(\"Fetch Meeting Record\").first().json.meeting_title + \" (\" + $(\"Fetch Meeting Record\").first().json.meeting_date + \")\" }}"
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "bc7cb1dd-be31-422e-9869-5344ea680056"
+    },
+    {
+      "id": "5d03a8e6-c0c6-4bde-988b-fb63c5fa7b3b",
+      "name": "Log Minutes Distribution",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "meeting_id",
+              "fieldValue": "={{ $(\"Fetch Draft Minutes\").first().json.meeting_id }}"
+            },
+            {
+              "fieldId": "meeting_key",
+              "fieldValue": "={{ $(\"Fetch Meeting Record\").first().json.meeting_key || \"\" }}"
+            },
+            {
+              "fieldId": "recipient_email",
+              "fieldValue": "={{ (() => { const m = $(\"Fetch Meeting Record\").first().json; const att = Array.isArray(m.attendees) ? m.attendees.slice() : []; if (m.organizer_email && att.indexOf(m.organizer_email) === -1) att.push(m.organizer_email); return att.join(\", \"); })() }}"
+            },
+            {
+              "fieldId": "notification_type",
+              "fieldValue": "MINUTES_DISTRIBUTED"
+            },
+            {
+              "fieldId": "subject",
+              "fieldValue": "={{ \"Meeting Minutes: \" + $(\"Fetch Meeting Record\").first().json.meeting_title + \" (\" + $(\"Fetch Meeting Record\").first().json.meeting_date + \")\" }}"
+            },
+            {
+              "fieldId": "delivery_status",
+              "fieldValue": "={{ $json.id ? \"SENT\" : \"FAILED\" }}"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.id ? \"\" : (typeof $json.error === \"string\" ? $json.error : (($json.error && $json.error.message) || \"Gmail send failed\")) }}"
+            },
+            {
+              "fieldId": "sent_at",
+              "fieldValue": "={{ $json.id ? new Date().toISOString() : null }}"
+            }
+          ]
+        },
+        "tableId": "notification_logs"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b2157576-ef83-41ad-8601-5967610437c9",
+      "name": "Mark Minutes Rejected",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_status",
+              "fieldValue": "REJECTED"
+            }
+          ]
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "meeting_id",
+              "keyValue": "={{ $(\"Fetch Draft Minutes\").first().json.meeting_id }}"
+            }
+          ]
+        },
+        "matchType": "allFilters",
+        "operation": "update",
+        "tableId": "meeting_minutes"
+      }
+    },
+    {
+      "id": "44ed3a89-41d2-43d6-ac04-35b13286afe3",
+      "name": "Fetch Meeting Record",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        560,
+        96
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $json.meeting_id }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "matchType": "allFilters",
+        "operation": "getAll",
+        "returnAll": false,
+        "tableId": "meetings"
+      }
+    },
+    {
+      "id": "cbd8343d-38b4-4e64-9b8c-34b608f6c200",
+      "name": "Minutes Sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Send Minutes to Attendees\").first().json.id ? true : false }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": true
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "adcb7754-6aa2-4a15-ac04-cbccc982cb8c",
+      "name": "Update Minutes Sent Timestamp",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "authentication": "secretKey",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "sent_at",
+              "fieldValue": "={{ new Date().toISOString() }}"
+            }
+          ]
+        },
+        "filters": {
+          "conditions": [
+            {
+              "condition": "eq",
+              "keyName": "id",
+              "keyValue": "={{ $(\"Fetch Draft Minutes\").first().json.id }}"
+            }
+          ]
+        },
+        "matchType": "allFilters",
+        "operation": "update",
+        "tableId": "meeting_minutes"
+      }
+    }
+  ],
+  "connections": {
+    "Minutes Approval Form": {
+      "main": [
+        [
+          {
+            "node": "Normalize Approval Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Approval Input": {
+      "main": [
+        [
+          {
+            "node": "Fetch Draft Minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minutes Approval Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Approval Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Minutes Approved?": {
+      "main": [
+        [
+          {
+            "node": "Mark Minutes Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Minutes Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Minutes to Attendees": {
+      "main": [
+        [
+          {
+            "node": "Log Minutes Distribution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Draft Minutes": {
+      "main": [
+        [
+          {
+            "node": "Fetch Meeting Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Meeting Record": {
+      "main": [
+        [
+          {
+            "node": "Is Minutes Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Minutes Approved": {
+      "main": [
+        [
+          {
+            "node": "Send Minutes to Attendees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Minutes Distribution": {
+      "main": [
+        [
+          {
+            "node": "Minutes Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minutes Sent?": {
+      "main": [
+        [
+          {
+            "node": "Mark Meeting Completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Meeting Completed": {
+      "main": [
+        [
+          {
+            "node": "Update Minutes Sent Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}

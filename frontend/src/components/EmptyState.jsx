@@ -1,8 +1,18 @@
 import GlossyIcon from './GlossyIcon';
 
-export default function EmptyState({ icon, tone = 'blue', title, description, actionLabel, onAction }) {
+export default function EmptyState({
+  icon,
+  tone = 'blue',
+  title,
+  description,
+  actionLabel,
+  onAction,
+  className = '',
+}) {
   return (
-    <div className="glass-card flex flex-col items-center justify-center rounded-3xl border border-dashed border-blue-200/90 px-6 py-12 text-center">
+    <div
+      className={`glass-card flex flex-col items-center justify-center rounded-3xl border border-dashed border-blue-200/90 px-6 py-12 text-center ${className}`}
+    >
       <GlossyIcon icon={icon} tone={tone} size="lg" />
       <h3 className="mt-4 text-sm font-extrabold text-slate-900">{title}</h3>
       {description && <p className="mt-1 max-w-sm text-xs text-slate-500">{description}</p>}

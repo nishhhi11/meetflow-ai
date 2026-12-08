@@ -50,10 +50,10 @@ export default function DashboardLayout({
   const currentNav = visibleNav.find((item) => item.id === activePage) || visibleNav[0];
 
   const renderSidebar = () => (
-    <div className="flex h-full flex-col justify-between bg-gradient-to-b from-white via-[#F6FAFF] to-[#EBF3FF] px-4 py-6">
+    <div className="flex h-full flex-col justify-between bg-gradient-to-b from-white via-[#F6FAFF] to-[#EBF3FF]">
       <div>
-        <div className="mb-7 flex items-center gap-3 rounded-2xl border border-blue-100 bg-white/90 px-3 py-2.5 shadow-sm">
-          <RobotMascot size={42} />
+        <div className="flex h-16 items-center gap-3 border-b border-blue-100/80 px-5">
+          <RobotMascot size={36} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-base font-extrabold tracking-tight text-slate-900">
@@ -69,7 +69,7 @@ export default function DashboardLayout({
           </div>
         </div>
 
-        <nav className="space-y-1.5" aria-label="Main Navigation">
+        <nav className="space-y-1.5 px-4 pt-5" aria-label="Main Navigation">
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const isActive = activePage === item.id;
@@ -110,7 +110,7 @@ export default function DashboardLayout({
       </div>
 
       {/* Authenticated Member Card + Sign Out */}
-      <div className="mt-6 space-y-2.5">
+      <div className="mt-6 space-y-2.5 px-4 pb-6">
         <div className="rounded-2xl border border-blue-100 bg-white/90 p-3.5 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -139,9 +139,9 @@ export default function DashboardLayout({
   );
 
   return (
-    <div className="flex min-h-screen overflow-x-hidden">
-      <aside className="hidden w-68 shrink-0 border-r border-blue-100/90 lg:block">
-        <div className="sticky top-0 h-screen overflow-y-auto">{renderSidebar()}</div>
+    <div className="flex h-screen overflow-hidden">
+      <aside className="hidden h-full w-68 shrink-0 overflow-y-auto border-r border-blue-100/90 lg:block">
+        {renderSidebar()}
       </aside>
 
       {mobileOpen && (
@@ -169,9 +169,9 @@ export default function DashboardLayout({
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         <header className="sticky top-0 z-30 border-b border-blue-100/80 bg-white/80 backdrop-blur-md">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">
               <button
                 type="button"
